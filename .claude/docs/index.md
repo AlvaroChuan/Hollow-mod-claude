@@ -7,5 +7,6 @@
 - [ADR-001 Read sessions from ~/.claude/projects](adr/ADR-001-read-sessions-from-disk.md) — Accepted — listas construidas leyendo los transcripts en disco
 - [ADR-002 Trash-folder delete and custom-title rename](adr/ADR-002-session-delete-and-rename.md) — Accepted — borrar moviendo a papelera; renombrar añadiendo línea custom-title
 - [ADR-003 Rename the mod to hollow-mod](adr/ADR-003-rename-to-hollow-mod.md) — Accepted — steel → hollow en nombre, comandos, herramientas, tipos y papelera (~/.claude/hollow-trash)
+- [ADR-004 Project removal and trash view](adr/ADR-004-project-removal-and-trash-view.md) — Accepted — quitar proyecto (memory/ se queda), ver papelera, restaurar sin sobrescribir, borrar para siempre
 
 ## Reference

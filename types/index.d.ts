@@ -42,6 +42,24 @@ export type HollowSession = {
   size: number
 }
 
+/** One thing in ~/.claude/hollow-trash/<folder>: a session (`<id>.jsonl` + `<id>/`) or a lone folder. */
+export type HollowTrashItem = {
+  /** Name without `.jsonl`, keeping any collision suffix; unique within the folder. */
+  key: string
+  id: string
+  title: string
+  at: number
+  size: number
+  /** Entry names inside the trash folder that belong to this item. */
+  names: string[]
+}
+
+export type HollowTrashFolder = {
+  folder: string
+  path: string | null
+  items: HollowTrashItem[]
+}
+
 export type HeadlessMode = 'off' | 'headless' | 'gui'
 
 export type HollowTab = 'docs' | 'usage' | 'projects' | 'settings'
@@ -71,6 +89,12 @@ declare module 'claude-code' {
       projectsPage: number
       /** Last message of the Projects tab (copied command, error). */
       projectsNote: string | null
+      /** Two-step confirm for removing the selected project. */
+      confirmRemove: 1 | 2 | null
+      trash: HollowTrashFolder[]
+      isTrashOpen: boolean
+      /** Pending "delete forever": `<folder>` or `<folder>/<key>`. */
+      confirmPurge: string | null
     }
   }
 }

@@ -17,18 +17,20 @@ hollow-mod (antes steel-mod) adaptado a las necesidades propias. Diseño 001 imp
 - plugin.json: hollow-mod 0.2.0, descripción en inglés, autor.
 - Auditoría de restos del autor original: quitada la herramienta `session_kind` y la línea que se añadía a cada prompt pidiendo al modelo que la llamara (el tipo se fija a mano con `/hollow-kind` o en Settings). La pestaña Docs escanea el layout `.claude/` (status, map, docs/index, design, adr, reference) en vez de los STATUS/PLAN/NOTES… de la raíz. `.gitignore` completo. Configuración de usuario (`~/.claude`) sin restos de steel-mod.
 - `.claude-plugin/marketplace.json` (marketplace `hollow`) e instrucciones de instalación en el README.
-- Renombrar la carpeta a `hollow-mod`: intentado; Windows lo bloquea mientras haya sesiones de Claude Code abiertas en ella. La carpeta `memory/` del proyecto está vacía, nada que mover.
-- validate OK, tests 21/21, tsc limpio. Repo sin commits.
+- Repo movido a `D:/Github/Apps/hollow-mod`, subido a GitHub privado `AlvaroChuan/Hollow-mod-claude` (commit 4f61a56).
+- Instalado desde GitHub: marketplace `hollow` + `hollow-mod@hollow` (scope user, 0.2.0). El log de depuración confirma que el módulo carga y `session.start` corre.
+- **Quitar proyecto y papelera** (ADR-004, 0.3.0): botón *Remove project* en la vista de un proyecto (doble confirmación; nunca el actual; mueve todas sus sesiones a la papelera, `memory/` se queda). Vista **Trash** (botón *Trash* en la lista o `/hollow-trash`): carpetas con sus sesiones y títulos, *Restore* / *Restore all* (quita el sufijo de colisión, nunca sobrescribe) y *Delete forever* (una confirmación; el script solo borra dentro de `hollow-trash`). Scripts PowerShell y `sh` probados a mano sobre archivos reales.
+- validate OK, tests 23/23, tsc limpio.
 
 ## In progress
 - Nada.
 
 ## Next
-1. Probar a mano en CLI interactivo y en Desktop: banda, pestaña Projects, Rename de la sesión actual, si `$.command.list()` trae `resume`/`cd` ahí.
-2. Primer commit y subida al repo privado (lo hace el usuario). Sin licencia por decisión; `claude plugin validate` solo avisa para el directorio público de plugins.
-3. Último paso (lo hace el usuario con las sesiones cerradas): renombrar la carpeta `steel-mod` → `hollow-mod` y luego instalar desde el marketplace local (README).
+1. Probar a mano en CLI interactivo y en Desktop: banda, pestaña Projects (incl. Remove project y Trash), Rename de la sesión actual, si `$.command.list()` trae `resume`/`cd` ahí.
+2. Publicar 0.3.0 (versión ya subida, sin commit ni push): commit, push, y `claude plugin marketplace update hollow` + `claude plugin update hollow-mod@hollow`, luego `/reload-plugins`.
 
 ## Blockers / notes
+- El hook `attribution.text` de hollow-mod no llega a correr: el plugin integrado `cc-plugin-sec-default` responde antes. git-guard sigue limpiando los comandos git/gh en Bash/PowerShell.
 - La banda no reacciona a `isCollapsed` (prop nueva del motor); revisar si molesta.
 - `/hollow-rename` de la sesión actual difiere `/rename` con `$.clock.after(0)` (el host no deja lanzar un comando desde un hook `command.run`).
 - Probar los scripts `sh` pasados por argv desde node en Windows falla por el entrecomillado de la línea de comandos de Windows; en macOS/Linux no aplica (y en Windows se usan los de PowerShell).

@@ -24,9 +24,12 @@ const dir = (name: string): FsEntry => ({ name, kind: 'dir', size: 0, mtimeMs: 0
 const TREE: Record<string, FsEntry[]> = {
   [ROOT]: [dir('C--work-app'), dir('D--other'), dir('C--Users-u-AppData-Local-Claude-Data-x-scratch-workspaces-1-scratch-2026'), dir('empty')],
   [`${ROOT}\\C--work-app`]: [file('old-2222.jsonl', 300), file(`${CURRENT}.jsonl`, 500, 3 << 20), dir('memory'), dir('old-2222')],
-  [`${ROOT}\\D--other`]: [file('oth-3333.jsonl', 400)],
+  [`${ROOT}\\D--other`]: [file('oth-3333.jsonl', 400), dir('oth-3333'), dir('memory')],
   [`${ROOT}\\C--Users-u-AppData-Local-Claude-Data-x-scratch-workspaces-1-scratch-2026`]: [file('scr-4444.jsonl', 100)],
   [`${ROOT}\\empty`]: [dir('memory')],
+  [TRASH]: [dir('C--work-app'), dir('D--gone')],
+  [`${TRASH}\\C--work-app`]: [file('del-5555.jsonl', 700), dir('del-5555'), file('old-2222.jsonl.20261110120000', 650)],
+  [`${TRASH}\\D--gone`]: [file('g-6666.jsonl', 600)],
 }
 
 /** What each transcript holds for the scan: cwd, last custom-title, last prompt. */
@@ -35,9 +38,12 @@ const META: Record<string, { cwd: string; title?: string; prompt?: string }> = {
   [`${ROOT}\\C--work-app\\${CURRENT}.jsonl`]: { cwd: CWD, prompt: 'build the "projects" tab\nplease' },
   [`${ROOT}\\D--other\\oth-3333.jsonl`]: { cwd: 'D:\\other', prompt: 'other prompt' },
   [`${ROOT}\\C--Users-u-AppData-Local-Claude-Data-x-scratch-workspaces-1-scratch-2026\\scr-4444.jsonl`]: { cwd: 'C:\\scratch' },
+  [`${TRASH}\\C--work-app\\del-5555.jsonl`]: { cwd: CWD, title: 'Deleted work' },
+  [`${TRASH}\\C--work-app\\old-2222.jsonl.20261110120000`]: { cwd: CWD, prompt: 'older copy' },
+  [`${TRASH}\\D--gone\\g-6666.jsonl`]: { cwd: 'D:\\gone', prompt: 'gone prompt' },
 }
 
-type Ran = { kind: 'scan' | 'move' | 'append' | 'empty' | 'other'; argv: readonly string[]; stdin: string[] }
+type Ran = { kind: 'scan' | 'move' | 'restore' | 'purge' | 'append' | 'empty' | 'other'; argv: readonly string[]; stdin: string[] }
 
 const frag = (k: string, v: string) => `${JSON.stringify(k)}:${JSON.stringify(v)}`
 
@@ -62,7 +68,10 @@ function world(on: On, opts: { commands?: string[] } = {}) {
     const list = TREE[e.path]
     return { value: list ?? [] }
   })
-  on('fs.exists', (_, e) => ({ value: e.path === TRASH || /\.jsonl$/.test(e.path) }))
+  on('fs.exists', (_, e) => {
+    const i = e.path.lastIndexOf('\\')
+    return { value: e.path === TRASH || e.path === ROOT || (TREE[e.path.slice(0, i)] ?? []).some(x => x.name === e.path.slice(i + 1)) }
+  })
   on('command.list', () => ({
     value: (opts.commands ?? ['clear', 'rename']).map(name => ({ name, description: name, source: 'builtin' as const })),
   }))
@@ -73,7 +82,7 @@ function world(on: On, opts: { commands?: string[] } = {}) {
   on('process.run', (_, e) => {
     const script = e.argv[e.argv.length - 1] ?? ''
     const stdin = (e.init?.stdin ?? '').split('\n').filter(Boolean)
-    const kind: Ran['kind'] = script.includes('Select-String') ? 'scan' : script.includes('Move-Item') ? 'move' : script.includes('Seek') ? 'append' : script.includes('Remove-Item') ? 'empty' : 'other'
+    const kind: Ran['kind'] = script.includes('$restore=1') ? 'restore' : script.includes('StartsWith') ? 'purge' : script.includes('Select-String') ? 'scan' : script.includes('Move-Item') ? 'move' : script.includes('Seek') ? 'append' : script.includes('Remove-Item') ? 'empty' : 'other'
     ran.push({ kind, argv: e.argv, stdin })
     let stdout = ''
     if (kind === 'scan') {
@@ -257,6 +266,79 @@ describe('projects tab', () => {
     await ui.press({ key: 'resume-old-2222' })
     expect(runs.some(x => x.command === 'resume' && x.args === 'old-2222')).toBe(true)
     expect(copied).toEqual([])
+    await ui.unmount()
+  })
+
+  test('remove project: two confirmations, moves every session and its folder to the trash, keeps memory/, never the current project', async ($, on) => {
+    const { ran } = world(on)
+    await start($)
+    await cmd($, 'hollow-projects', '')
+    const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+    await ui.press({ key: 'proj-C--work-app' })
+    expect((await ui.find({ key: 'proj-remove' })) === undefined).toBe(true)
+    await ui.press({ key: 'proj-back' })
+    await ui.press({ key: 'proj-D--other' })
+    await ui.press({ key: 'proj-remove' })
+    await ui.press({ key: 'remove-no' })
+    expect((await ui.find({ key: 'remove-yes' })) === undefined).toBe(true)
+    await ui.press({ key: 'proj-remove' })
+    await ui.press({ key: 'remove-yes' })
+    expect(ran.some(x => x.kind === 'move')).toBe(false)
+    await ui.press({ key: 'remove-confirm' })
+    const moves = ran.filter(x => x.kind === 'move')
+    expect(moves.map(x => x.stdin)).toEqual([[`${TRASH}\\D--other`, `${ROOT}\\D--other\\oth-3333.jsonl`, `${ROOT}\\D--other\\oth-3333`]])
+    expect((await ui.find({ text: /Project moved to the trash \(1 session; memory\/ kept\)/ })) !== undefined).toBe(true)
+    expect((await ui.find({ key: 'proj-D--other' })) === undefined).toBe(true)
+    await ui.unmount()
+  })
+
+  test('trash: lists items with titles, restores (never overwriting), deletes for good after a confirm', async ($, on) => {
+    const { ran } = world(on)
+    await start($)
+    const r = await cmd($, 'hollow-trash', '')
+    expect(String((r as { text?: unknown }).text)).toBe('Trash opened (3 items).')
+    for (const surface of SURFACES) {
+      const ui = await $.ui.mount({ ...PANE, surface })
+      const texts = (await ui.findAll({ type: 'Text' })).map(t => t.text)
+      const iApp = texts.indexOf('C:\\work\\app')
+      const iGone = texts.indexOf('D:\\gone')
+      expect([surface, iApp >= 0, iGone > iApp]).toEqual([surface, true, true])
+      expect(texts.some(t => t.includes('Deleted work'))).toBe(true)
+      expect(texts.some(t => t.includes('older copy'))).toBe(true)
+      await ui.unmount()
+    }
+    const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+    // a newer copy already exists in the project: refused, nothing moved
+    await ui.press({ key: 'trestore-C--work-app/old-2222.20261110120000' })
+    expect(ran.some(x => x.kind === 'restore')).toBe(false)
+    expect((await ui.find({ text: /old-2222\.jsonl already exists/ })) !== undefined).toBe(true)
+    // a session and its folder go back, collision suffix stripped
+    await ui.press({ key: 'trestore-C--work-app/del-5555' })
+    expect(ran.filter(x => x.kind === 'restore').map(x => x.stdin)).toEqual([
+      [`${TRASH}\\C--work-app\\del-5555.jsonl`, `${ROOT}\\C--work-app\\del-5555.jsonl`, `${TRASH}\\C--work-app\\del-5555`, `${ROOT}\\C--work-app\\del-5555`],
+    ])
+    expect((await ui.find({ text: /Restored 1 session to C:\\work\\app/ })) !== undefined).toBe(true)
+    // delete forever: confirm first, cancel works
+    await ui.press({ key: 'tpurge-D--gone/g-6666' })
+    expect(ran.some(x => x.kind === 'purge')).toBe(false)
+    expect((await ui.find({ text: /cannot be undone/ })) !== undefined).toBe(true)
+    await ui.press({ key: 'purge-no' })
+    expect((await ui.find({ key: 'purge-yes' })) === undefined).toBe(true)
+    await ui.press({ key: 'tpurge-D--gone/g-6666' })
+    await ui.press({ key: 'purge-yes' })
+    expect(ran.filter(x => x.kind === 'purge').at(-1)!.stdin).toEqual([TRASH, `${TRASH}\\D--gone\\g-6666.jsonl`])
+    // a whole folder
+    await ui.press({ key: 'tpurge-D--gone' })
+    await ui.press({ key: 'purge-yes' })
+    expect(ran.filter(x => x.kind === 'purge').at(-1)!.stdin).toEqual([TRASH, `${TRASH}\\D--gone`])
+    await ui.press({ key: 'trestore-D--gone' })
+    expect(ran.filter(x => x.kind === 'restore').at(-1)!.stdin).toEqual([`${TRASH}\\D--gone\\g-6666.jsonl`, `${ROOT}\\D--gone\\g-6666.jsonl`])
+    expect(ran.some(x => x.kind === 'empty')).toBe(false)
+    // back to the list, and in again from its Trash button
+    await ui.press({ key: 'trash-back' })
+    expect((await ui.find({ key: 'proj-C--work-app' })) !== undefined).toBe(true)
+    await ui.press({ key: 'trash-open' })
+    expect((await ui.find({ key: 'trash-back' })) !== undefined).toBe(true)
     await ui.unmount()
   })
 })

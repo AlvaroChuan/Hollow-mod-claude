@@ -1,7 +1,17 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, RenderChildren, RenderSurface } from 'claude-code'
 
-import type { HeadlessMode, SessionKind, HollowDoc, HollowProject, HollowSession, HollowTab, HollowTokens } from '../types'
+import type {
+  HeadlessMode,
+  SessionKind,
+  HollowDoc,
+  HollowProject,
+  HollowSession,
+  HollowTab,
+  HollowTokens,
+  HollowTrashFolder,
+  HollowTrashItem,
+} from '../types'
 
 type $T = EngineInterface
 
@@ -212,6 +222,10 @@ const confirmNewA = atom({ plugin: 'hollow-mod', key: 'confirmNew' } as const, f
 const showScratchA = atom({ plugin: 'hollow-mod', key: 'showScratch' } as const, false)
 const projectsPageA = atom({ plugin: 'hollow-mod', key: 'projectsPage' } as const, 0)
 const projectsNoteA = atom({ plugin: 'hollow-mod', key: 'projectsNote' } as const, null)
+const confirmRemoveA = atom({ plugin: 'hollow-mod', key: 'confirmRemove' } as const, null)
+const trashA = atom({ plugin: 'hollow-mod', key: 'trash' } as const, [])
+const trashOpenA = atom({ plugin: 'hollow-mod', key: 'isTrashOpen' } as const, false)
+const confirmPurgeA = atom({ plugin: 'hollow-mod', key: 'confirmPurge' } as const, null)
 
 /** Home directory, resolved on session.start from USERPROFILE / HOME. */
 let home = ''
@@ -271,6 +285,20 @@ const APPEND_SH = String.raw`set -e; IFS= read -r f; IFS= read -r line; [ -f "$f
 /** stdin: the trash folder. */
 const EMPTY_PS = String.raw`$d=$L[0];if((Split-Path $d -Leaf) -eq 'hollow-trash' -and (Test-Path -LiteralPath $d)){Remove-Item -LiteralPath $d -Recurse -Force -ErrorAction Stop}`
 const EMPTY_SH = String.raw`set -e; IFS= read -r d; [ "$(basename "$d")" = hollow-trash ] && rm -rf -- "$d"; exit 0`
+
+/** stdin: pairs of lines, trash path then destination. Fails on the first destination that already exists. */
+const RESTORE_PS = String.raw`$restore=1;for($i=0;$i+1 -lt $L.Count;$i+=2){$s=$L[$i];$t=$L[$i+1];if(-not (Test-Path -LiteralPath $s)){continue};` +
+  String.raw`if(Test-Path -LiteralPath $t){[Console]::Error.WriteLine('exists: '+$t);exit 3};` +
+  String.raw`New-Item -ItemType Directory -Force -Path (Split-Path $t -Parent) | Out-Null;Move-Item -LiteralPath $s -Destination $t -ErrorAction Stop}`
+const RESTORE_SH = String.raw`set -e; while IFS= read -r s && IFS= read -r t; do [ -e "$s" ] || continue;
+if [ -e "$t" ]; then echo "exists: $t" >&2; exit 3; fi; mkdir -p "$(dirname "$t")"; mv "$s" "$t"; done`
+
+/** stdin: the trash folder, then paths inside it to delete for good. Anything outside the trash is ignored. */
+const PURGE_PS = String.raw`$r=$L[0];if((Split-Path $r -Leaf) -ne 'hollow-trash'){exit 1};foreach($p in ($L | Select-Object -Skip 1)){` +
+  String.raw`if($p.StartsWith($r+'\',[StringComparison]::OrdinalIgnoreCase) -and $p -notmatch '[\\/]\.\.([\\/]|$)' -and (Test-Path -LiteralPath $p)){` +
+  String.raw`Remove-Item -LiteralPath $p -Recurse -Force -ErrorAction Stop}}`
+const PURGE_SH = String.raw`set -e; IFS= read -r r; [ "$(basename "$r")" = hollow-trash ] || exit 1; while IFS= read -r p; do
+case "$p" in *'/../'*|*'/..') continue;; "$r"/*) rm -rf -- "$p";; esac; done; exit 0`
 
 async function sys($: $T, win: string, posix: string, lines: string[]) {
   const r = await $.process.run(isWin ? ps(win) : sh(posix), { stdin: lines.join('\n') + '\n', timeoutMs: 120_000 })
@@ -398,6 +426,7 @@ async function openProject($: $T, folder: string | null) {
   await update($, confirmDeleteA, () => null)
   await update($, renamingA, () => null)
   await update($, confirmNewA, () => false)
+  await update($, confirmRemoveA, () => null)
   const sessions = folder ? await listSessions($, folder) : []
   await update($, sessionsA, () => sessions)
 }
@@ -454,7 +483,145 @@ export async function deleteSession($: $T, folder: string, id: string): Promise<
 export async function emptyTrash($: $T): Promise<string> {
   if (!(await $.fs.exists(trashDir()))) return 'Trash is already empty.'
   await sys($, EMPTY_PS, EMPTY_SH, [trashDir()])
+  await update($, trashA, () => [])
   return 'Trash emptied.'
+}
+
+/** Remove a project: every transcript and its `<id>/` folder go to the trash; `memory/` stays (ADR-004). Never the current project. */
+export async function removeProject($: $T, folder: string): Promise<string> {
+  if (!isSafeId(folder)) return 'Invalid project.'
+  const p = await projectOf($, folder)
+  if (isCurrentProject(p)) return 'The current project cannot be removed.'
+  const files = await transcripts($, folder)
+  const ids = files.map(f => f.name.replace(/\.jsonl$/i, '')).filter(isSafeId)
+  if (ids.includes(await $.session.id())) return 'The current project cannot be removed.'
+  if (ids.length === 0) return 'Nothing to remove.'
+  const dir = join(projectsDir(), folder)
+  await sys($, MOVE_PS, MOVE_SH, [join(trashDir(), folder), ...ids.flatMap(id => [join(dir, `${id}.jsonl`), join(dir, id)])])
+  await update($, projectsA, v => (v ? { ...v, list: v.list.filter(x => x.folder !== folder) } : v))
+  return `Project moved to the trash (${ids.length} session${ids.length === 1 ? '' : 's'}; memory/ kept).`
+}
+
+// ── trash (ADR-004) ──
+
+/** Collision suffix added by MOVE (`.yyyyMMddHHmmss`). */
+const TS_SUFFIX = /\.\d{14}$/
+const restoredName = (name: string) => name.replace(TS_SUFFIX, '')
+
+/** Every folder of ~/.claude/hollow-trash with its items, newest first. A session is `<id>.jsonl[.ts]` plus `<id>[.ts]/`. */
+export async function listTrash($: $T): Promise<HollowTrashFolder[]> {
+  let dirs: string[] = []
+  try {
+    dirs = (await $.fs.list(trashDir())).filter(d => d.kind === 'dir' && isSafeId(d.name)).map(d => d.name)
+  } catch {
+    return []
+  }
+  const known = ((await $.store.get(PATHS_KEY)) as Record<string, string> | undefined) ?? {}
+  const folders: HollowTrashFolder[] = []
+  const jsonl: string[] = []
+  for (const folder of dirs) {
+    let ents: Awaited<ReturnType<$T['fs']['list']>> = []
+    try {
+      ents = (await $.fs.list(join(trashDir(), folder))).filter(x => SAFE_ID.test(x.name))
+    } catch {
+      continue
+    }
+    const items = new Map<string, HollowTrashItem>()
+    for (const f of ents) {
+      const m = /^(.+)\.jsonl(\.\d{14})?$/i.exec(f.name)
+      if (f.kind !== 'file' || !m) continue
+      const key = m[1]! + (m[2] ?? '')
+      items.set(key, { key, id: m[1]!, title: m[1]!, at: f.mtimeMs, size: f.size, names: [f.name] })
+      jsonl.push(join(trashDir(), folder, f.name))
+    }
+    for (const d of ents) {
+      if (d.kind !== 'dir') continue
+      const it = items.get(d.name)
+      if (it) it.names.push(d.name)
+      else items.set(d.name, { key: d.name, id: restoredName(d.name), title: `${d.name}/`, at: d.mtimeMs, size: 0, names: [d.name] })
+    }
+    if (items.size === 0) continue
+    const list = [...items.values()].sort((a, b) => b.at - a.at)
+    folders.push({ folder, path: known[folder] ?? null, items: list })
+  }
+  try {
+    const found = await scan($, 'titles', jsonl)
+    for (const f of folders) {
+      for (const it of f.items) {
+        if (!it.names[0]!.includes('.jsonl')) continue
+        const s = found.get(join(trashDir(), f.folder, it.names[0]!)) ?? {}
+        it.title = s.title?.trim() ? oneLine(s.title, 80) : s.prompt?.trim() ? oneLine(s.prompt, 80) : it.id
+        if (!f.path && s.cwd) f.path = s.cwd
+      }
+    }
+  } catch {
+    /* titles fall back to ids */
+  }
+  return folders.sort((a, b) => (b.items[0]?.at ?? 0) - (a.items[0]?.at ?? 0))
+}
+
+async function refreshTrash($: $T) {
+  const list = await listTrash($)
+  await update($, trashA, () => list)
+}
+
+async function openTrash($: $T, isOpen: boolean) {
+  await update($, trashOpenA, () => isOpen)
+  await update($, confirmPurgeA, () => null)
+  await update($, projectsPageA, () => 0)
+  if (isOpen) await refreshTrash($)
+}
+
+const trashFolderOf = async ($: $T, folder: string) => (await read($, trashA)).find(f => f.folder === folder) ?? null
+
+/** Removes a trash folder once nothing is left in it. */
+async function dropIfEmpty($: $T, folder: string) {
+  const dir = join(trashDir(), folder)
+  try {
+    if ((await $.fs.list(dir)).length > 0) return
+  } catch {
+    return
+  }
+  await sys($, PURGE_PS, PURGE_SH, [trashDir(), dir]).catch(() => undefined)
+}
+
+/** Restore one item (`key`) or the whole folder (`key` null) back to ~/.claude/projects/<folder>. Refuses to overwrite. */
+export async function restoreFromTrash($: $T, folder: string, key: string | null): Promise<string> {
+  if (!isSafeId(folder)) return 'Invalid trash entry.'
+  const f = await trashFolderOf($, folder)
+  const items = (f?.items ?? []).filter(it => key === null || it.key === key)
+  if (items.length === 0) return 'Nothing to restore.'
+  const pairs: string[] = []
+  for (const it of items) {
+    for (const name of it.names) {
+      if (!SAFE_ID.test(name)) return 'Invalid trash entry.'
+      const dest = join(projectsDir(), folder, restoredName(name))
+      if (await $.fs.exists(dest)) return `Not restored: ${restoredName(name)} already exists in the project.`
+      pairs.push(join(trashDir(), folder, name), dest)
+    }
+  }
+  await sys($, RESTORE_PS, RESTORE_SH, pairs)
+  await dropIfEmpty($, folder)
+  await refreshTrash($)
+  await refreshProjects($)
+  const n = items.filter(it => it.names.some(x => /\.jsonl/i.test(x))).length
+  return `Restored ${n} session${n === 1 ? '' : 's'} to ${f?.path ?? folder}.`
+}
+
+/** Delete one item (`key`) or the whole folder (`key` null) from the trash for good. */
+export async function purgeFromTrash($: $T, folder: string, key: string | null): Promise<string> {
+  if (!isSafeId(folder)) return 'Invalid trash entry.'
+  const f = await trashFolderOf($, folder)
+  if (!f) return 'Nothing to delete.'
+  const paths =
+    key === null
+      ? [join(trashDir(), folder)]
+      : (f.items.find(it => it.key === key)?.names ?? []).filter(n => SAFE_ID.test(n)).map(n => join(trashDir(), folder, n))
+  if (paths.length === 0) return 'Nothing to delete.'
+  await sys($, PURGE_PS, PURGE_SH, [trashDir(), ...paths])
+  if (key !== null) await dropIfEmpty($, folder)
+  await refreshTrash($)
+  return key === null ? `Deleted ${f.path ?? folder} from the trash for good.` : 'Deleted for good.'
 }
 
 /** Resume: built-in /resume when this build has it and the session is in this project; otherwise the command to run. */
@@ -509,6 +676,7 @@ export const register: Register = on => {
       ['hollow-headless', 'GUI apps mode', 'headless|gui|off'],
       ['hollow-projects', 'Projects tab: every project and its saved sessions (resume, rename, delete)'],
       ['hollow-rename', 'Rename a saved session', '<session-id> <title>'],
+      ['hollow-trash', 'Trash: restore or delete for good removed sessions and projects'],
     ]
     for (const [name, description, argumentHint] of cmds) {
       await $.command.register({ name, description, ...(argumentHint ? { argumentHint } : {}) })
@@ -627,10 +795,21 @@ export const register: Register = on => {
   on('command.run', { command: 'hollow-projects' }, async ($, e) => {
     await update($, tabA, () => 'projects')
     await note($, null)
+    await update($, trashOpenA, () => false)
     await refreshProjects($)
     await $.ui.open({ id: PANE, title: 'hollow-mod' })
     const n = (await read($, projectsA))?.list.length ?? 0
     return { text: `Projects tab opened (${n} projects).` }
+  })
+
+  on('command.run', { command: 'hollow-trash' }, async $ => {
+    await update($, tabA, () => 'projects')
+    await note($, null)
+    if (!(await read($, projectsA))) await refreshProjects($)
+    await openTrash($, true)
+    await $.ui.open({ id: PANE, title: 'hollow-mod' })
+    const n = (await read($, trashA)).reduce((a, f) => a + f.items.length, 0)
+    return { text: `Trash opened (${n} item${n === 1 ? '' : 's'}).` }
   })
 
   on('command.run', { command: 'hollow-rename' }, async ($, e) => {
@@ -876,6 +1055,23 @@ export const register: Register = on => {
         </Box>
       ) : null
       const p = sel ? (proj?.list.find(x => x.folder === sel) ?? null) : null
+      const isTrashOpen = await read($, trashOpenA)
+      const confirmTrash = await read($, confirmTrashA)
+      const emptyTrashRow = confirmTrash ? (
+        <Box flexDirection="row" gap={1}>
+          <Text color="red">Permanently delete everything in ~/.claude/hollow-trash?</Text>
+          <Button
+            key="trash-yes"
+            label="Empty it"
+            variant="primary"
+            onPress={act(async () => {
+              await update($, confirmTrashA, () => false)
+              await note($, await emptyTrash($))
+            })}
+          />
+          <Button key="trash-no" label="Cancel" onPress={() => void update($, confirmTrashA, () => false)} />
+        </Box>
+      ) : null
 
       if (!proj) {
         body = (
@@ -884,9 +1080,72 @@ export const register: Register = on => {
             <Button key="proj-refresh" label="Load projects" onPress={act(() => refreshProjects($))} />
           </Box>
         )
+      } else if (isTrashOpen) {
+        const trash = await read($, trashA)
+        const confirmPurge = await read($, confirmPurgeA)
+        const total = trash.reduce((a, f) => a + f.items.length, 0)
+        const purgeRow = (id: string, what: string, folder: string, key: string | null) =>
+          confirmPurge === id ? (
+            <Box flexDirection="row" gap={1}>
+              <Text color="red">Delete {what} for good? This cannot be undone.</Text>
+              <Button
+                key="purge-yes"
+                label="Delete forever"
+                variant="primary"
+                onPress={act(async () => {
+                  await update($, confirmPurgeA, () => null)
+                  await note($, await purgeFromTrash($, folder, key))
+                })}
+              />
+              <Button key="purge-no" label="Cancel" onPress={() => void update($, confirmPurgeA, () => null)} />
+            </Box>
+          ) : null
+        body = (
+          <Box flexDirection="column">
+            <Box flexDirection="row" gap={1} flexWrap="wrap">
+              <Button key="trash-back" label="← Projects" onPress={act(() => openTrash($, false))} />
+              <Text bold>Trash</Text>
+              <Text dimColor>
+                {total} item{total === 1 ? '' : 's'} in ~/.claude/hollow-trash
+              </Text>
+              <Button key="trash-refresh" label="Refresh" plain onPress={act(() => refreshTrash($))} />
+              {confirmTrash || total === 0 ? null : <Button key="trash-empty" label="Empty trash" plain onPress={() => void update($, confirmTrashA, () => true)} />}
+            </Box>
+            {emptyTrashRow}
+            {noteRow}
+            {total === 0 ? <Text dimColor>The trash is empty.</Text> : null}
+            {trash.map(f => (
+              <Box key={`tf-${f.folder}`} flexDirection="column">
+                <Box flexDirection="row" gap={1} flexWrap="wrap">
+                  <Text bold>{f.path ?? f.folder}</Text>
+                  <Text dimColor>· {f.items.length}</Text>
+                  <Button key={`trestore-${f.folder}`} label="Restore all" plain onPress={act(async () => note($, await restoreFromTrash($, f.folder, null)))} />
+                  <Button key={`tpurge-${f.folder}`} label="Delete forever" plain onPress={() => void update($, confirmPurgeA, () => f.folder)} />
+                </Box>
+                {purgeRow(f.folder, `all of ${f.path ? baseName(f.path) : f.folder}`, f.folder, null)}
+                {f.items.map(it => {
+                  const id = `${f.folder}/${it.key}`
+                  return (
+                    <Box key={`ti-${id}`} flexDirection="column">
+                      <Box flexDirection="row" gap={1} flexWrap="wrap">
+                        <Text>  {it.title}</Text>
+                        <Text dimColor>
+                          {stamp(it.at)}
+                          {it.size ? ` · ${fmtSize(it.size)}` : ''} · {it.id.slice(0, 8)}
+                        </Text>
+                        <Button key={`trestore-${id}`} label="Restore" plain onPress={act(async () => note($, await restoreFromTrash($, f.folder, it.key)))} />
+                        <Button key={`tpurge-${id}`} label="Delete forever" plain onPress={() => void update($, confirmPurgeA, () => id)} />
+                      </Box>
+                      {purgeRow(id, 'this session', f.folder, it.key)}
+                    </Box>
+                  )
+                })}
+              </Box>
+            ))}
+          </Box>
+        )
       } else if (!sel || !p) {
         const scratch = await read($, showScratchA)
-        const confirmTrash = await read($, confirmTrashA)
         const list = proj.list.filter(x => scratch || !x.isScratch)
         const hidden = proj.list.length - list.length
         const per = Math.max(5, rows - 10)
@@ -899,23 +1158,10 @@ export const register: Register = on => {
               </Text>
               <Button key="proj-refresh" label="Refresh" plain onPress={act(() => refreshProjects($))} />
               <Button key="proj-scratch" label={scratch ? 'Hide scratch' : 'Show scratch'} plain onPress={() => void update($, showScratchA, v => !v)} />
+              <Button key="trash-open" label="Trash" plain onPress={act(() => openTrash($, true))} />
               {confirmTrash ? null : <Button key="trash-empty" label="Empty trash" plain onPress={() => void update($, confirmTrashA, () => true)} />}
             </Box>
-            {confirmTrash ? (
-              <Box flexDirection="row" gap={1}>
-                <Text color="red">Permanently delete everything in ~/.claude/hollow-trash?</Text>
-                <Button
-                  key="trash-yes"
-                  label="Empty it"
-                  variant="primary"
-                  onPress={act(async () => {
-                    await update($, confirmTrashA, () => false)
-                    await note($, await emptyTrash($))
-                  })}
-                />
-                <Button key="trash-no" label="Cancel" onPress={() => void update($, confirmTrashA, () => false)} />
-              </Box>
-            ) : null}
+            {emptyTrashRow}
             {noteRow}
             {list.length === 0 ? <Text dimColor>No saved sessions found in ~/.claude/projects.</Text> : null}
             {list.slice(start, start + per).map(x => (
@@ -934,6 +1180,7 @@ export const register: Register = on => {
         const confirmDel = await read($, confirmDeleteA)
         const renaming = await read($, renamingA)
         const confirmNew = await read($, confirmNewA)
+        const confirmRemove = await read($, confirmRemoveA)
         const here = isCurrentProject(p)
         const per = Math.max(3, Math.floor((rows - 10) / 3))
         const start = Math.min(page * per, Math.max(0, sessions.length - 1))
@@ -954,7 +1201,34 @@ export const register: Register = on => {
                   })}
                 />
               )}
+              {here || confirmRemove ? null : (
+                <Button key="proj-remove" label="Remove project" plain onPress={() => void update($, confirmRemoveA, () => 1 as const)} />
+              )}
             </Box>
+            {confirmRemove ? (
+              <Box flexDirection="row" gap={1} flexWrap="wrap">
+                <Text color="red">
+                  {confirmRemove === 1
+                    ? `Remove this project? Its ${sessions.length} session${sessions.length === 1 ? '' : 's'} go to the trash.`
+                    : 'Sure? Restore it from Trash; memory/ stays in place.'}
+                </Text>
+                {confirmRemove === 1 ? (
+                  <Button key="remove-yes" label="Yes" onPress={() => void update($, confirmRemoveA, () => 2 as const)} />
+                ) : (
+                  <Button
+                    key="remove-confirm"
+                    label="Remove"
+                    variant="primary"
+                    onPress={act(async () => {
+                      const msg = await removeProject($, p.folder)
+                      await openProject($, null)
+                      await note($, msg)
+                    })}
+                  />
+                )}
+                <Button key="remove-no" label="No" onPress={() => void update($, confirmRemoveA, () => null)} />
+              </Box>
+            ) : null}
             {confirmNew ? (
               <Box flexDirection="row" gap={1}>
                 <Text color="yellow">Replace this session with a new one in {p.path}? The current conversation stays resumable.</Text>
