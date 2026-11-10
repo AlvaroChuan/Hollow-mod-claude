@@ -122,10 +122,9 @@ describe('headless', () => {
 })
 
 describe('band and panel', () => {
-  test('band shows kind, context, quotas and API cost on both surfaces', async ($, on) => {
+  test('band shows context, quotas and API cost on both surfaces; no session kind, no badge in GUI mode', async ($, on) => {
     setup(on)
     on('session.measure', () => ({ changed: [] }))
-    await cmd($, 'hollow-kind', 'coding')
     await $.session.measure({
       context: { percent: 42, tokens: 84_000, window: 200_000 },
       rateLimits: [
@@ -136,7 +135,8 @@ describe('band and panel', () => {
     } as never)
     for (const surface of SURFACES) {
       const ui = await $.ui.mount({ ...BAND, surface })
-      expect(['CODING', (await ui.find({ type: 'Text', text: 'CODING' })) !== undefined]).toEqual(['CODING', true])
+      expect(['no kind', (await ui.find({ type: 'Text', text: /^(CODING|NO KIND)$/ })) === undefined]).toEqual(['no kind', true])
+      expect(['no GUI badge', (await ui.find({ type: 'Text', text: /^(GUI|HEADLESS)$/ })) === undefined]).toEqual(['no GUI badge', true])
       expect(['ctx', (await ui.find({ type: 'Text', text: /ctx 42%/ })) !== undefined]).toEqual(['ctx', true])
       expect(['5h', (await ui.find({ type: 'Text', text: /5h .*30%/ })) !== undefined]).toEqual(['5h', true])
       expect(['7d', (await ui.find({ type: 'Text', text: /7d .*55%/ })) !== undefined]).toEqual(['7d', true])
@@ -181,7 +181,6 @@ describe('band and panel', () => {
     on('turn.complete', () => ({ text: '' }))
     const usage = { model: 'm', input_tokens: 10, output_tokens: 20, cache_read_input_tokens: 30, cache_creation_input_tokens: 40 }
     await $.turn.complete({ answer: '', durationMs: 1, isAborted: false, turnId: 't1', reason: 'answer', usage } as never)
-    await cmd($, 'hollow-kind', 'coding')
     expect(writes).toEqual([])
     const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
     await ui.press({ key: 'tab-usage' })
@@ -189,7 +188,7 @@ describe('band and panel', () => {
     await ui.unmount()
   })
 
-  test('session kind is manual: no model tool, no prompt nudge; /hollow-kind sets the band', async ($, on) => {
+  test('GUI is the default: no prompt context; headless adds its rule and badge', async ($, on) => {
     setup(on)
     const contexts: string[][] = []
     on('prompt.submit', ($, e) => {
@@ -197,16 +196,20 @@ describe('band and panel', () => {
       return { text: e.text }
     })
     await $.prompt.submit({ text: 'hello' } as never)
-    expect(contexts.at(-1)!.some(c => /session kind|session_kind/i.test(c))).toBe(false)
-    const tool = await $.tool.call({ tool: 'mcp__hollow-mod__session_kind', tool_use_id: 'k1', kind: 'debug', reason: 'x' } as never)
-    expect(String((tool as { result?: unknown }).result ?? '').includes('Session kind')).toBe(false)
-    await cmd($, 'hollow-kind', 'research')
-    const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
-    expect((await ui.find({ type: 'Text', text: 'RESEARCH' })) !== undefined).toBe(true)
-    await ui.unmount()
+    expect(contexts.at(-1)!.some(c => /hollow-mod|session kind/i.test(c))).toBe(false)
+    const gui = await $.tool.call(run('Start-Process notepad'))
+    expect((gui as { isError?: boolean }).isError === true || 'deny' in gui).toBe(false)
     await cmd($, 'hollow-headless', 'headless')
     await $.prompt.submit({ text: 'again' } as never)
     expect(contexts.at(-1)!.some(c => c.includes('HEADLESS MODE'))).toBe(true)
+    const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+    expect((await ui.find({ type: 'Text', text: 'HEADLESS' })) !== undefined).toBe(true)
+    await ui.unmount()
+    // toggling with no argument goes back to GUI, never to a "no rule" mode
+    const back = await cmd($, 'hollow-headless', '')
+    expect(String((back as { text?: unknown }).text)).toBe('Apps mode: GUI (default)')
+    await $.prompt.submit({ text: 'third' } as never)
+    expect(contexts.at(-1)!.some(c => /hollow-mod/i.test(c))).toBe(false)
   })
 
   test('docs tab picks up the .claude layout, not old root names', async ($, on) => {
@@ -248,6 +251,8 @@ describe('band and panel', () => {
       expect(['usage', (await ui.find({ text: /API-equivalent cost/ })) !== undefined]).toEqual(['usage', true])
       await ui.press({ key: 'tab-settings' })
       expect(['headless', (await ui.find({ key: 'mode-headless' })) !== undefined]).toEqual(['headless', true])
+      expect(['no rule gone', (await ui.find({ key: 'mode-off' })) === undefined]).toEqual(['no rule gone', true])
+      expect(['kind gone', (await ui.find({ key: 'kind-coding' })) === undefined]).toEqual(['kind gone', true])
       expect(['guard', (await ui.find({ key: 'guard-off' })) !== undefined]).toEqual(['guard', true])
       await ui.press({ key: 'tab-docs' })
       expect(['docs', (await ui.find({ text: /\.md documents/ })) !== undefined]).toEqual(['docs', true])

@@ -15,11 +15,12 @@ hollow-mod (antes steel-mod) adaptado a las necesidades propias. Diseño 001 imp
 - Scripts del sistema probados a mano sobre archivos reales: PowerShell (scan, append, move con colisión, empty) y `sh` en Git Bash (lo mismo; el script es correcto leído desde archivo).
 - Limpieza del autor original: borrados su `.git` (5 commits, remote a su GitHub), `STATUS.md`, `logs/` y `.gitignore`. Nuevo repo `git init -b main` sin commits; README corto en inglés; `.gitignore` nuevo; sin licencia (repo privado).
 - plugin.json: hollow-mod 0.2.0, descripción en inglés, autor.
-- Auditoría de restos del autor original: quitada la herramienta `session_kind` y la línea que se añadía a cada prompt pidiendo al modelo que la llamara (el tipo se fija a mano con `/hollow-kind` o en Settings). La pestaña Docs escanea el layout `.claude/` (status, map, docs/index, design, adr, reference) en vez de los STATUS/PLAN/NOTES… de la raíz. `.gitignore` completo. Configuración de usuario (`~/.claude`) sin restos de steel-mod.
+- Auditoría de restos del autor original: quitada la herramienta `session_kind` y la línea que se añadía a cada prompt pidiendo al modelo que la llamara. La pestaña Docs escanea el layout `.claude/` (status, map, docs/index, design, adr, reference) en vez de los STATUS/PLAN/NOTES… de la raíz. `.gitignore` completo. Configuración de usuario (`~/.claude`) sin restos de steel-mod.
 - `.claude-plugin/marketplace.json` (marketplace `hollow`) e instrucciones de instalación en el README.
 - Repo movido a `D:/Github/Apps/hollow-mod`, subido a GitHub privado `AlvaroChuan/Hollow-mod-claude` (commit 4f61a56).
 - Instalado desde GitHub: marketplace `hollow` + `hollow-mod@hollow` (scope user, 0.2.0). El log de depuración confirma que el módulo carga y `session.start` corre.
 - **Quitar proyecto y papelera** (ADR-004, 0.3.0): botón *Remove project* en la vista de un proyecto (doble confirmación; nunca el actual; mueve todas sus sesiones a la papelera, `memory/` se queda). Vista **Trash** (botón *Trash* en la lista o `/hollow-trash`): carpetas con sus sesiones y títulos, *Restore* / *Restore all* (quita el sufijo de colisión, nunca sobrescribe) y *Delete forever* (una confirmación; el script solo borra dentro de `hollow-trash`). Scripts PowerShell y `sh` probados a mano sobre archivos reales.
+- **0.4.0:** quitado el tipo de sesión entero (`/hollow-kind`, etiqueta de la banda, botones de Settings, tipo `SessionKind`). GUI es el modo por defecto: sin modo "No rule"; `/hollow-headless headless|gui` (sin argumento alterna); en GUI no se añade nada al prompt ni a la banda; un `off` guardado se lee como GUI.
 - validate OK, tests 23/23, tsc limpio.
 
 ## In progress
@@ -27,7 +28,7 @@ hollow-mod (antes steel-mod) adaptado a las necesidades propias. Diseño 001 imp
 
 ## Next
 1. Probar a mano en CLI interactivo y en Desktop: banda, pestaña Projects (incl. Remove project y Trash), Rename de la sesión actual, si `$.command.list()` trae `resume`/`cd` ahí.
-2. Publicar 0.3.0 (versión ya subida, sin commit ni push): commit, push, y `claude plugin marketplace update hollow` + `claude plugin update hollow-mod@hollow`, luego `/reload-plugins`.
+2. Publicar 0.4.0 (versión ya subida, sin commit ni push; 0.3.0 ya está en GitHub): commit, push, y `claude plugin marketplace update hollow` + `claude plugin update hollow-mod@hollow`, luego `/reload-plugins`.
 
 ## Blockers / notes
 - El hook `attribution.text` de hollow-mod no llega a correr: el plugin integrado `cc-plugin-sec-default` responde antes. git-guard sigue limpiando los comandos git/gh en Bash/PowerShell.

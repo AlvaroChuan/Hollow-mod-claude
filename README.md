@@ -2,7 +2,7 @@
 
 A Claude Code mod (CLI and Desktop): a session band above the prompt (context, quota, tokens, API-equivalent cost), a
 `/hollow` panel with Docs, Usage, Projects and Settings tabs, a project and session manager (resume, rename, delete or
-remove a project to a trash folder, then restore or delete for good), a git-guard that strips AI attribution from commits and PRs, and a headless mode. Started from
+remove a project to a trash folder, then restore or delete for good), a git-guard that strips AI attribution from commits and PRs, and an optional headless mode (GUI apps are allowed by default). Started from
 steel-mod by JaumeLloretRubio.
 
 ## Install
@@ -30,9 +30,8 @@ While developing, `claude --plugin-dir C:\Users\alvar\Downloads\hollow-mod` load
 /hollow-projects
 /hollow-rename <session-id> <title>
 /hollow-trash
-/hollow-kind coding|plan|research|debug|review
 /hollow-gitguard on|off
-/hollow-headless headless|gui|off
+/hollow-headless headless|gui     # gui is the default
 ```
 
 ## Checks

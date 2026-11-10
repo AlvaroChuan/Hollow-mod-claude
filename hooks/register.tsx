@@ -3,7 +3,6 @@ import type { EngineInterface, Register, RenderChildren, RenderSurface } from 'c
 
 import type {
   HeadlessMode,
-  SessionKind,
   HollowDoc,
   HollowProject,
   HollowSession,
@@ -17,14 +16,13 @@ type $T = EngineInterface
 
 // ───────────────────────── state ─────────────────────────
 
-const kindA = atom({ plugin: 'hollow-mod', key: 'kind' } as const, 'none')
 const usageA = atom({ plugin: 'hollow-mod', key: 'usage' } as const, null)
 const ZERO_TOKENS: HollowTokens = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, turns: 0 }
 const tokensA = atom({ plugin: 'hollow-mod', key: 'tokens' } as const, ZERO_TOKENS)
 const docsA = atom({ plugin: 'hollow-mod', key: 'docs' } as const, [])
 const docSelA = atom({ plugin: 'hollow-mod', key: 'docSelected' } as const, null)
 const docRevA = atom({ plugin: 'hollow-mod', key: 'docRev' } as const, 0)
-const headlessA = atom({ plugin: 'hollow-mod', key: 'headless' } as const, 'off')
+const headlessA = atom({ plugin: 'hollow-mod', key: 'headless' } as const, 'gui')
 const gitGuardA = atom({ plugin: 'hollow-mod', key: 'gitGuard' } as const, true)
 const tabA = atom({ plugin: 'hollow-mod', key: 'tab' } as const, 'docs')
 const bandHiddenA = atom({ plugin: 'hollow-mod', key: 'isBandHidden' } as const, false)
@@ -38,16 +36,6 @@ let cwd = ''
 let tokensFor = ''
 
 // ───────────────────────── helpers ─────────────────────────
-
-const KINDS: { id: SessionKind; label: string; color: string }[] = [
-  { id: 'coding', label: 'CODING', color: 'green' },
-  { id: 'plan', label: 'PLAN', color: 'cyan' },
-  { id: 'research', label: 'RESEARCH', color: 'magenta' },
-  { id: 'debug', label: 'DEBUG', color: 'red' },
-  { id: 'review', label: 'REVIEW', color: 'yellow' },
-  { id: 'none', label: 'NO KIND', color: 'gray' },
-]
-const kindInfo = (k: SessionKind) => KINDS.find(x => x.id === k) ?? KINDS[KINDS.length - 1]!
 
 const fmtTok = (n: number) =>
   n >= 1e6 ? `${(n / 1e6).toFixed(2)}M` : n >= 1e3 ? `${(n / 1e3).toFixed(1)}k` : `${n}`
@@ -203,12 +191,10 @@ const GUI_CMD = [
   /\b(chrome|msedge|firefox)(\.exe)?["']?\s(?![^\n]*--headless)/i,
 ]
 
-const HEADLESS_CONTEXT: Record<Exclude<HeadlessMode, 'off'>, string> = {
-  headless:
-    'hollow-mod: HEADLESS MODE active. Do not open GUI applications (browsers, editors, Unity/Godot with a window, file explorer). ' +
-    'Use headless/batch variants (`--headless`, `-batchmode -nographics`, CLIs, tests). Browser and computer-use tools are blocked.',
-  gui: 'hollow-mod: GUI MODE allowed. You may open GUI applications directly when that is the most useful option.',
-}
+/** Added to every prompt in headless mode. GUI is the normal behaviour and adds nothing. */
+const HEADLESS_CONTEXT =
+  'hollow-mod: HEADLESS MODE active. Do not open GUI applications (browsers, editors, Unity/Godot with a window, file explorer). ' +
+    'Use headless/batch variants (`--headless`, `-batchmode -nographics`, CLIs, tests). Browser and computer-use tools are blocked.'
 
 // ───────────────────────── projects (design 001, ADR-001, ADR-002) ─────────────────────────
 
@@ -661,8 +647,9 @@ export const register: Register = on => {
     isWin = /^[a-zA-Z]:[\\/]/.test(cwd) || cwd.includes('\\')
     home = (isWin ? await $.env.get('USERPROFILE') : undefined) ?? (await $.env.get('HOME')) ?? ''
 
-    const mode = ((await $.store.get('headless')) as HeadlessMode | undefined) ?? 'off'
-    await update($, headlessA, () => mode)
+    // GUI is the default; old stored values ('off') mean GUI too
+    const stored = await $.store.get('headless')
+    await update($, headlessA, () => (stored === 'headless' ? 'headless' : 'gui'))
     const guard = (await $.store.get('gitGuard')) as boolean | undefined
     await update($, gitGuardA, () => guard ?? true)
     await scanDocs($)
@@ -671,9 +658,8 @@ export const register: Register = on => {
 
     const cmds: [string, string, string?][] = [
       ['hollow', 'Open the hollow-mod panel (docs | usage | projects | settings)', '[tab]'],
-      ['hollow-kind', 'Set the session kind', 'coding|plan|research|debug|review'],
       ['hollow-gitguard', 'Strip AI attribution from commits/PRs (default on)', 'on|off'],
-      ['hollow-headless', 'GUI apps mode', 'headless|gui|off'],
+      ['hollow-headless', 'Block GUI apps (headless) or allow them (gui, default)', 'headless|gui'],
       ['hollow-projects', 'Projects tab: every project and its saved sessions (resume, rename, delete)'],
       ['hollow-rename', 'Rename a saved session', '<session-id> <title>'],
       ['hollow-trash', 'Trash: restore or delete for good removed sessions and projects'],
@@ -730,7 +716,7 @@ export const register: Register = on => {
   // ── prompt context: headless mode only ──
   on('prompt.submit', async ($, e, next) => {
     const mode = await read($, headlessA)
-    return mode === 'off' ? next(e) : next({ ...e, context: [...(e.context ?? []), HEADLESS_CONTEXT[mode]] })
+    return mode === 'headless' ? next({ ...e, context: [...(e.context ?? []), HEADLESS_CONTEXT] }) : next(e)
   })
 
   // ── usage ──
@@ -773,15 +759,6 @@ export const register: Register = on => {
     if (map[t] === 'projects' && !(await read($, projectsA))) await refreshProjects($)
     await $.ui.open({ id: PANE, title: 'hollow-mod' })
     return { text: 'hollow-mod panel opened.' }
-  })
-
-  on('command.run', { command: 'hollow-kind' }, async ($, e) => {
-    const k = e.args.trim().toLowerCase()
-    const alias: Record<string, SessionKind> = { planning: 'plan', code: 'coding' }
-    const kind = (alias[k] ?? k) as SessionKind
-    if (!KINDS.some(x => x.id === kind)) return { text: `Kinds: ${KINDS.map(x => x.id).join(', ')}` }
-    await update($, kindA, () => kind)
-    return { text: `Session kind: ${kindInfo(kind).label}` }
   })
 
   on('command.run', { command: 'hollow-gitguard' }, async ($, e) => {
@@ -843,17 +820,16 @@ export const register: Register = on => {
   on('command.run', { command: 'hollow-headless' }, async ($, e) => {
     const a = e.args.trim().toLowerCase()
     const cur = await read($, headlessA)
-    const mode: HeadlessMode = a === 'headless' || a === 'gui' || a === 'off' ? a : cur === 'headless' ? 'off' : 'headless'
+    const mode: HeadlessMode = a === 'headless' || a === 'gui' ? a : cur === 'headless' ? 'gui' : 'headless'
     await update($, headlessA, () => mode)
     await $.store.set('headless', mode)
-    return { text: `Apps mode: ${mode.toUpperCase()}` }
+    return { text: mode === 'headless' ? 'Apps mode: HEADLESS (GUI apps blocked)' : 'Apps mode: GUI (default)' }
   })
 
   // ── band above the prompt ──
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     if (e.props.hasSurvey || (await read($, bandHiddenA))) return next(e)
     const { Box, Text, Button } = $.ui.resolve(e)
-    const kind = kindInfo(await read($, kindA))
     const u = await read($, usageA)
     const t = await read($, tokensA)
     const mode = await read($, headlessA)
@@ -864,8 +840,6 @@ export const register: Register = on => {
     const div = () => <Text dimColor> │ </Text>
 
     const parts: RenderChildren[] = []
-    parts.push(<Text bold color={kind.color}>{kind.label}</Text>)
-    parts.push(div())
     parts.push(
       <Text color={pctColor(u?.ctxPercent ?? 0, 60, 80)}>
         ctx {u?.ctxPercent != null ? `${u.ctxPercent}%` : '–'}
@@ -900,9 +874,9 @@ export const register: Register = on => {
       parts.push(div())
       parts.push(<Text color="yellow">ATTRIB ON</Text>)
     }
-    if (mode !== 'off') {
+    if (mode === 'headless') {
       parts.push(div())
-      parts.push(<Text color={mode === 'headless' ? 'cyan' : 'yellow'}>{mode === 'headless' ? 'HEADLESS' : 'GUI'}</Text>)
+      parts.push(<Text color="cyan">HEADLESS</Text>)
     }
 
     return (
@@ -1312,25 +1286,11 @@ export const register: Register = on => {
         )
       }
     } else {
-      const kind = await read($, kindA)
       const mode = await read($, headlessA)
       const guard = await read($, gitGuardA)
       const hidden = await read($, bandHiddenA)
       body = (
         <Box flexDirection="column" gap={1}>
-          <Box flexDirection="column">
-            <Text bold>Session kind</Text>
-            <Box flexDirection="row" gap={1} flexWrap="wrap">
-              {KINDS.filter(k => k.id !== 'none').map(k => (
-                <Button
-                  key={`kind-${k.id}`}
-                  label={k.label}
-                  variant={kind === k.id ? 'primary' : 'secondary'}
-                  onPress={() => void update($, kindA, () => k.id)}
-                />
-              ))}
-            </Box>
-          </Box>
           <Box flexDirection="column">
             <Text bold>git-guard (AI attribution in commits/PRs)</Text>
             <Box flexDirection="row" gap={1}>
@@ -1341,10 +1301,10 @@ export const register: Register = on => {
           <Box flexDirection="column">
             <Text bold>GUI apps</Text>
             <Box flexDirection="row" gap={1}>
-              {(['off', 'headless', 'gui'] as HeadlessMode[]).map(m => (
+              {(['gui', 'headless'] as HeadlessMode[]).map(m => (
                 <Button
                   key={`mode-${m}`}
-                  label={m === 'off' ? 'No rule' : m === 'headless' ? 'Headless only' : 'GUI allowed'}
+                  label={m === 'headless' ? 'Headless only' : 'GUI allowed (default)'}
                   variant={mode === m ? 'primary' : 'secondary'}
                   onPress={async () => {
                     await update($, headlessA, () => m)

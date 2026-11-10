@@ -1,5 +1,3 @@
-export type SessionKind = 'coding' | 'plan' | 'research' | 'debug' | 'review' | 'none'
-
 export type HollowUsage = {
   ctxPercent: number | null
   ctxTokens: number | null
@@ -60,14 +58,14 @@ export type HollowTrashFolder = {
   items: HollowTrashItem[]
 }
 
-export type HeadlessMode = 'off' | 'headless' | 'gui'
+/** `gui` (default): GUI apps allowed. `headless`: GUI tools and commands blocked. */
+export type HeadlessMode = 'headless' | 'gui'
 
 export type HollowTab = 'docs' | 'usage' | 'projects' | 'settings'
 
 declare module 'claude-code' {
   interface PluginState {
     'hollow-mod': {
-      kind: SessionKind
       usage: HollowUsage | null
       tokens: HollowTokens
       docs: HollowDoc[]
