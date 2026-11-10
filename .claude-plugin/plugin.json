@@ -1,0 +1,9 @@
+{
+  "name": "hollow-mod",
+  "version": "0.2.0",
+  "description": "Session HUD, project and session manager, git-guard for AI attribution, and headless mode",
+  "author": {
+    "name": "Álvaro Chuan Díaz-Maroto"
+  },
+  "types": "./types/index.d.ts"
+}

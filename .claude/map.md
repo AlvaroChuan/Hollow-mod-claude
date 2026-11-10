@@ -1,0 +1,21 @@
+# Map
+
+## /
+- README.md — README corto de hollow-mod (qué es, instalación, comandos, checks)
+- tsconfig.json — config de TypeScript para `tsc`
+- .gitignore — ignora tipos generados (.claude-plugin/types/), ajustes locales de Claude Code, tooling de Node, logs, .env, archivos de SO y editores
+
+## .claude-plugin/
+- plugin.json — manifiesto del plugin (hollow-mod 0.2.0, autor, tipos)
+- marketplace.json — marketplace `hollow` con una entrada (hollow-mod, source ./): instalar desde la carpeta o desde el repo de GitHub
+
+## hooks/
+- hooks.json — carga el módulo `register.tsx`
+- register.tsx — todo el mod: git-guard con toggle (scrubAttribution, setGitGuard), headless, uso en memoria (tokens/contexto/cuotas/coste API, sin log), docs (escanea .claude/status.md, map.md, docs/index.md, docs/design|adr|reference), proyectos (listProjects, listSessions, parseScan, renameSession, deleteSession, emptyTrash; scripts PowerShell/sh vía $.process.run), comandos /hollow* (incl. /hollow-projects, /hollow-rename), sin herramientas para el modelo, banda AbovePrompt y panel `hollow` (docs | usage | projects | settings)
+
+## types/
+- index.d.ts — tipos del estado del plugin (HollowUsage, HollowTokens, HollowProject, HollowSession, HollowTab…)
+
+## tests/
+- hollow.test.tsx — tests (`claude plugin test .`): git-guard + toggle, headless, banda, tokens por sesión, sin log de costes, tipo de sesión manual, escaneo de docs, pestañas
+- projects.test.tsx — tests de la pestaña Projects con ~/.claude/projects y comandos del sistema simulados (listado, sesiones, borrar, papelera, renombrar, resume/nueva sesión)

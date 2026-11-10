@@ -1,0 +1,11 @@
+# Docs index
+
+## Design
+- [001 Projects tab and research removal](design/001-projects-tab.md) — Implemented — pestaña Projects (listar proyectos/sesiones, renombrar, reanudar, borrar) y eliminar investigación
+
+## ADR
+- [ADR-001 Read sessions from ~/.claude/projects](adr/ADR-001-read-sessions-from-disk.md) — Accepted — listas construidas leyendo los transcripts en disco
+- [ADR-002 Trash-folder delete and custom-title rename](adr/ADR-002-session-delete-and-rename.md) — Accepted — borrar moviendo a papelera; renombrar añadiendo línea custom-title
+- [ADR-003 Rename the mod to hollow-mod](adr/ADR-003-rename-to-hollow-mod.md) — Accepted — steel → hollow en nombre, comandos, herramientas, tipos y papelera (~/.claude/hollow-trash)
+
+## Reference

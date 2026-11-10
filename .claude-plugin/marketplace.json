@@ -1,0 +1,6 @@
+{
+  "name": "hollow",
+  "description": "hollow-mod: session HUD, project and session manager, git-guard and headless mode for Claude Code",
+  "owner": { "name": "Álvaro Chuan Díaz-Maroto" },
+  "plugins": [{ "name": "hollow-mod", "source": "./" }]
+}
