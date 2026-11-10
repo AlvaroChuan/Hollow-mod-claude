@@ -1,21 +1,21 @@
 # Map
 
 ## /
-- README.md — README corto de hollow-mod (qué es, instalación, comandos, checks)
-- tsconfig.json — config de TypeScript para `tsc`
-- .gitignore — ignora tipos generados (.claude-plugin/types/), ajustes locales de Claude Code, tooling de Node, logs, .env, archivos de SO y editores
+- README.md — short README (what it is, install, commands, checks)
+- tsconfig.json — TypeScript config for `tsc`
+- .gitignore — ignores generated types (.claude-plugin/types/), local Claude Code settings, Node tooling, logs, .env, OS and editor files
 
 ## .claude-plugin/
-- plugin.json — manifiesto del plugin (hollow-mod 0.5.0, autor, tipos)
-- marketplace.json — marketplace `hollow` con una entrada (hollow-mod, source ./): instalar desde la carpeta o desde el repo de GitHub
+- plugin.json — plugin manifest (hollow-mod 0.5.0, author, types)
+- marketplace.json — marketplace `hollow` with one entry (hollow-mod, source ./): install from the folder or the GitHub repo
 
 ## hooks/
-- hooks.json — carga el módulo `register.tsx`
-- register.tsx — todo el mod: git-guard con toggle (scrubAttribution, setGitGuard), headless opcional (GUI por defecto), uso en memoria (tokens/contexto/cuotas/coste API, sin log), docs (escanea .claude/status.md, map.md, docs/index.md, docs/design|adr|reference), proyectos (listProjects, listSessions, parseScan, renameSession, deleteSession, removeProject, emptyTrash, listTrash, restoreFromTrash, purgeFromTrash; scripts PowerShell/sh vía $.process.run), comandos /hollow* (incl. /hollow-projects, /hollow-rename, /hollow-trash), sin herramientas para el modelo, look compartido (sizeOf, toolbar, confirmBar, statusLine, shortPath, midTrunc; diseño 002), banda (renderBand) y panel `hollow` con una función por vista (docsView, usageView, projectsView → projectListView/sessionsView/trashView, settingsView)
+- hooks.json — loads the `register.tsx` module
+- register.tsx — the whole mod: git-guard with toggle (scrubAttribution, setGitGuard), optional headless mode (GUI by default), in-memory usage (tokens/context/quotas/API cost, no log), docs (scans .claude/status.md, map.md, docs/index.md, docs/design|adr|reference), projects (listProjects, listSessions, parseScan, renameSession, deleteSession, removeProject, emptyTrash, listTrash, restoreFromTrash, purgeFromTrash; PowerShell/sh scripts via $.process.run), /hollow* commands (incl. /hollow-projects, /hollow-rename, /hollow-trash), no model tools, shared look (sizeOf, toolbar, confirmBar, statusLine, shortPath, midTrunc; design 002), band (renderBand) and the `hollow` panel with one function per view (docsView, usageView, projectsView → projectListView/sessionsView/trashView, settingsView)
 
 ## types/
-- index.d.ts — tipos del estado del plugin (HollowUsage, HollowTokens, HollowProject, HollowSession, HollowTrashFolder/Item, HollowTab…)
+- index.d.ts — plugin state types (HollowUsage, HollowTokens, HollowProject, HollowSession, HollowTrashFolder/Item, HollowTab…)
 
 ## tests/
-- hollow.test.tsx — tests (`claude plugin test .`): git-guard + toggle, headless, banda, tokens por sesión, sin log de costes, GUI por defecto y sin tipo de sesión, escaneo de docs, pestañas
-- projects.test.tsx — tests de la pestaña Projects con ~/.claude/projects y comandos del sistema simulados (listado, sesiones, borrar, quitar proyecto, papelera: ver/restaurar/borrar para siempre, renombrar, resume/nueva sesión)
+- hollow.test.tsx — tests (`claude plugin test .`): git-guard + toggle, headless, band at each width, tokens per session, no cost log, GUI by default and no session kind, docs scan, every tab at narrow and wide widths
+- projects.test.tsx — Projects tab tests with a mocked ~/.claude/projects and system commands (list, sessions, single-confirm delete, remove project, trash: view/restore/delete forever/fold, rename, resume/new session, wide split view)

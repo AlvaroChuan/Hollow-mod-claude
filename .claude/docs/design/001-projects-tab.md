@@ -48,7 +48,7 @@ Claude Code stores each session as `~/.claude/projects/<encoded-cwd>/<sessionId>
 | Select project | Replace the current session with a **new session in that project**: `/cd <path>` then `/clear` via `$.command.run` (new transcript, new root: its CLAUDE.md, memory and permissions apply). Then the tab shows that project's sessions. | Spike needed. If not possible from a mod, fall back to showing `cd "<path>"; claude` to copy. Asks confirmation first, since it ends the current conversation (it stays resumable). |
 | Resume | `$.command.run({ command: 'resume', args: <sessionId> })` | Spike needed: does built-in `/resume <id>` accept an id from another project, and does it work in the Desktop app? Fallback: copy `claude --resume <id>` (with `cd <path>`) to show/copy. |
 | Rename | Current session: `$.command.run({ command: 'rename', args })`. Other sessions: append `{"type":"custom-title","customTitle":…,"sessionId":…}` to its `.jsonl` (ADR-002) | Same line Claude Code writes itself. |
-| Delete | ADR-002: move `<id>.jsonl` and `<id>/` to `~/.claude/hollow-trash/<encoded-cwd>/` via `$.process.run`, two-step confirm in the UI | Never the current session. Optional "Empty trash" button with its own confirm. |
+| Delete | ADR-002: move `<id>.jsonl` and `<id>/` to `~/.claude/hollow-trash/<encoded-cwd>/` via `$.process.run`, one confirm in the UI (ADR-005; was two-step) | Never the current session. Optional "Empty trash" button with its own confirm. |
 
 ### UI (Pane tab `projects`)
 - **Projects view:** rows `name · path · last modified (ago)`, newest first; `Refresh`, `Show scratch` toggle.

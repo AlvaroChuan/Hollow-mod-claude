@@ -78,7 +78,8 @@ declare module 'claude-code' {
       projects: { list: HollowProject[]; loadedAt: number } | null
       projectSel: string | null
       sessions: HollowSession[]
-      confirmDelete: { id: string; step: 1 | 2 } | null
+      /** Pending session delete (one confirm). */
+      confirmDelete: { id: string } | null
       confirmTrash: boolean
       /** Confirm step before replacing the current session with a new one in another project. */
       confirmNew: boolean
@@ -87,8 +88,8 @@ declare module 'claude-code' {
       projectsPage: number
       /** Last message of the Projects tab (copied command, error). */
       projectsNote: string | null
-      /** Two-step confirm for removing the selected project. */
-      confirmRemove: 1 | 2 | null
+      /** Pending removal of the selected project (one confirm). */
+      confirmRemove: boolean
       trash: HollowTrashFolder[]
       isTrashOpen: boolean
       /** Pending "delete forever": `<folder>` or `<folder>/<key>`. */

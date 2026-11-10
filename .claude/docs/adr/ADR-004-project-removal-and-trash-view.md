@@ -1,6 +1,6 @@
 # ADR-004: Project removal keeps memory/; trash restore and delete-forever
 
-- **Status:** Accepted
+- **Status:** Accepted (two-step confirm superseded by ADR-005)
 - **Date:** 2026-11-10
 - **Related:** ../design/001-projects-tab.md, ADR-002-session-delete-and-rename.md
 

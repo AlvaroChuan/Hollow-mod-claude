@@ -1,6 +1,6 @@
 # ADR-002: Delete sessions to a trash folder; rename by appending a custom-title line
 
-- **Status:** Accepted
+- **Status:** Accepted (two-step confirm superseded by ADR-005)
 - **Date:** 2026-11-10
 - **Related:** ../design/001-projects-tab.md, ADR-001-read-sessions-from-disk.md
 

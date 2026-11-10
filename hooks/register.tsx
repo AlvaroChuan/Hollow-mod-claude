@@ -208,7 +208,7 @@ const confirmNewA = atom({ plugin: 'hollow-mod', key: 'confirmNew' } as const, f
 const showScratchA = atom({ plugin: 'hollow-mod', key: 'showScratch' } as const, false)
 const projectsPageA = atom({ plugin: 'hollow-mod', key: 'projectsPage' } as const, 0)
 const projectsNoteA = atom({ plugin: 'hollow-mod', key: 'projectsNote' } as const, null)
-const confirmRemoveA = atom({ plugin: 'hollow-mod', key: 'confirmRemove' } as const, null)
+const confirmRemoveA = atom({ plugin: 'hollow-mod', key: 'confirmRemove' } as const, false)
 const trashA = atom({ plugin: 'hollow-mod', key: 'trash' } as const, [])
 const trashOpenA = atom({ plugin: 'hollow-mod', key: 'isTrashOpen' } as const, false)
 const confirmPurgeA = atom({ plugin: 'hollow-mod', key: 'confirmPurge' } as const, null)
@@ -417,7 +417,7 @@ async function openProject($: $T, folder: string | null) {
   await update($, confirmDeleteA, () => null)
   await update($, renamingA, () => null)
   await update($, confirmNewA, () => false)
-  await update($, confirmRemoveA, () => null)
+  await update($, confirmRemoveA, () => false)
   await update($, sessionSelA, () => null)
   const sessions = folder ? await listSessions($, folder) : []
   await update($, sessionsA, () => sessions)
@@ -462,7 +462,7 @@ export async function renameSession($: $T, folder: string, id: string, title: st
   return `Session renamed to «${t}».`
 }
 
-/** Delete: moves `<id>.jsonl` and `<id>/` to ~/.claude/hollow-trash/<folder>/. Never the running session, never memory/. */
+/** Delete (one confirm, ADR-005): moves `<id>.jsonl` and `<id>/` to ~/.claude/hollow-trash/<folder>/. Never the running session, never memory/. */
 export async function deleteSession($: $T, folder: string, id: string): Promise<string> {
   if (!isSafeId(id) || !isSafeId(folder)) return 'Invalid session id.'
   if (id === (await $.session.id())) return 'The current session cannot be deleted.'
@@ -1226,42 +1226,30 @@ async function sessionsView($: $T, ctx: Ctx, p: HollowProject, surface: RenderSu
     }
   } else if (confirmRemove) {
     confirm = {
-      text:
-        confirmRemove === 1
-          ? `Remove this project? Its ${plural(sessions.length, 'session')} go to the trash.`
-          : 'Sure? You can restore it from Trash; memory/ stays in place.',
-      yes:
-        confirmRemove === 1
-          ? { key: 'remove-yes', label: 'Yes', onPress: () => void update($, confirmRemoveA, () => 2 as const) }
-          : {
-              key: 'remove-confirm',
-              label: 'Remove project',
-              onPress: act(async () => {
-                const msg = await removeProject($, p.folder)
-                await openProject($, null)
-                await note($, msg)
-              }),
-            },
-      no: { key: 'remove-no', label: 'No', onPress: () => void update($, confirmRemoveA, () => null) },
+      text: `Remove this project? Its ${plural(sessions.length, 'session')} go to the trash (restore them from Trash; memory/ stays).`,
+      yes: {
+        key: 'remove-confirm',
+        label: 'Remove project',
+        onPress: act(async () => {
+          const msg = await removeProject($, p.folder)
+          await openProject($, null)
+          await note($, msg)
+        }),
+      },
+      no: { key: 'remove-no', onPress: () => void update($, confirmRemoveA, () => false) },
     }
   } else if (confirmDel && delTarget) {
     confirm = {
-      text:
-        confirmDel.step === 1
-          ? `Delete «${oneLine(delTarget.title, 60)}»?`
-          : 'Sure? It moves to ~/.claude/hollow-trash (restore it from Trash, or delete it there for good).',
-      yes:
-        confirmDel.step === 1
-          ? { key: 'del-yes', label: 'Yes', onPress: () => void update($, confirmDeleteA, () => ({ id: delTarget.id, step: 2 as const })) }
-          : {
-              key: 'del-confirm',
-              label: 'Delete',
-              onPress: act(async () => {
-                await update($, confirmDeleteA, () => null)
-                await note($, await deleteSession($, p.folder, delTarget.id))
-              }),
-            },
-      no: { key: 'del-no', label: 'No', onPress: () => void update($, confirmDeleteA, () => null) },
+      text: `Delete «${oneLine(delTarget.title, 60)}»? It goes to the trash (restore it from Trash).`,
+      yes: {
+        key: 'del-confirm',
+        label: 'Delete',
+        onPress: act(async () => {
+          await update($, confirmDeleteA, () => null)
+          await note($, await deleteSession($, p.folder, delTarget.id))
+        }),
+      },
+      no: { key: 'del-no', onPress: () => void update($, confirmDeleteA, () => null) },
     }
   }
 
@@ -1294,7 +1282,7 @@ async function sessionsView($: $T, ctx: Ctx, p: HollowProject, surface: RenderSu
             {isCur ? <Text dimColor>current session</Text> : <Button key={`resume-${s.id}`} label="Resume" hotkey="r" variant="primary" onPress={act(() => resumeSession($, p, s.id, surface))} />}
             <Button key={`rename-${s.id}`} label="Rename" hotkey="e" onPress={() => void update($, renamingA, () => s.id)} />
             {isCur ? null : (
-              <Button key={`del-${s.id}`} label="Delete" hotkey="d" onPress={() => void update($, confirmDeleteA, () => ({ id: s.id, step: 1 as const }))} />
+              <Button key={`del-${s.id}`} label="Delete" hotkey="d" onPress={() => void update($, confirmDeleteA, () => ({ id: s.id }))} />
             )}
           </Box>
         ) : null}
@@ -1346,7 +1334,7 @@ async function sessionsView($: $T, ctx: Ctx, p: HollowProject, surface: RenderSu
               })}
             />
           ),
-          here ? null : <Button key="proj-remove" label="Remove project" plain onPress={() => void update($, confirmRemoveA, () => 1 as const)} />,
+          here ? null : <Button key="proj-remove" label="Remove project" plain onPress={() => void update($, confirmRemoveA, () => true)} />,
         ],
       )}
       {confirmBar(ui, confirm)}

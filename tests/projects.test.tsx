@@ -169,7 +169,7 @@ describe('projects tab', () => {
     }
   })
 
-  test('delete needs two confirmations and moves the transcript and its folder to the trash, never memory/', async ($, on) => {
+  test('delete asks once and moves the transcript and its folder to the trash, never memory/', async ($, on) => {
     const { ran } = world(on)
     await start($)
     await cmd($, 'hollow-projects', '')
@@ -178,9 +178,8 @@ describe('projects tab', () => {
     await ui.press({ key: 'sel-old-2222' })
     await ui.press({ key: 'del-old-2222' })
     expect(ran.some(x => x.kind === 'move')).toBe(false)
-    await ui.press({ key: 'del-yes' })
-    expect(ran.some(x => x.kind === 'move')).toBe(false)
-    expect((await ui.find({ text: /Sure\?/ })) !== undefined).toBe(true)
+    expect((await ui.find({ text: /Delete «Old work»\?/ })) !== undefined).toBe(true)
+    expect((await ui.find({ key: 'del-yes' })) === undefined).toBe(true)
     await ui.press({ key: 'del-confirm' })
     const moves = ran.filter(x => x.kind === 'move')
     expect(moves.length).toBe(1)
@@ -200,7 +199,7 @@ describe('projects tab', () => {
     await ui.press({ key: 'sel-old-2222' })
     await ui.press({ key: 'del-old-2222' })
     await ui.press({ key: 'del-no' })
-    expect((await ui.find({ key: 'del-yes' })) === undefined).toBe(true)
+    expect((await ui.find({ key: 'del-confirm' })) === undefined).toBe(true)
     await ui.press({ key: 'proj-back' })
     await ui.press({ key: 'trash-open' })
     await ui.press({ key: 'trash-empty' })
@@ -282,7 +281,7 @@ describe('projects tab', () => {
     await ui.unmount()
   })
 
-  test('remove project: two confirmations, moves every session and its folder to the trash, keeps memory/, never the current project', async ($, on) => {
+  test('remove project: asks once, moves every session and its folder to the trash, keeps memory/, never the current project', async ($, on) => {
     const { ran } = world(on)
     await start($)
     await cmd($, 'hollow-projects', '')
@@ -293,10 +292,10 @@ describe('projects tab', () => {
     await ui.press({ key: 'proj-D--other' })
     await ui.press({ key: 'proj-remove' })
     await ui.press({ key: 'remove-no' })
-    expect((await ui.find({ key: 'remove-yes' })) === undefined).toBe(true)
-    await ui.press({ key: 'proj-remove' })
-    await ui.press({ key: 'remove-yes' })
+    expect((await ui.find({ key: 'remove-confirm' })) === undefined).toBe(true)
     expect(ran.some(x => x.kind === 'move')).toBe(false)
+    await ui.press({ key: 'proj-remove' })
+    expect((await ui.find({ key: 'remove-yes' })) === undefined).toBe(true)
     await ui.press({ key: 'remove-confirm' })
     const moves = ran.filter(x => x.kind === 'move')
     expect(moves.map(x => x.stdin)).toEqual([[`${TRASH}\\D--other`, `${ROOT}\\D--other\\oth-3333.jsonl`, `${ROOT}\\D--other\\oth-3333`]])
