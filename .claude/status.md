@@ -21,14 +21,15 @@ hollow-mod (antes steel-mod) adaptado a las necesidades propias. Diseño 001 imp
 - Instalado desde GitHub: marketplace `hollow` + `hollow-mod@hollow` (scope user, 0.2.0). El log de depuración confirma que el módulo carga y `session.start` corre.
 - **Quitar proyecto y papelera** (ADR-004, 0.3.0): botón *Remove project* en la vista de un proyecto (doble confirmación; nunca el actual; mueve todas sus sesiones a la papelera, `memory/` se queda). Vista **Trash** (botón *Trash* en la lista o `/hollow-trash`): carpetas con sus sesiones y títulos, *Restore* / *Restore all* (quita el sufijo de colisión, nunca sobrescribe) y *Delete forever* (una confirmación; el script solo borra dentro de `hollow-trash`). Scripts PowerShell y `sh` probados a mano sobre archivos reales.
 - **0.4.0:** quitado el tipo de sesión entero (`/hollow-kind`, etiqueta de la banda, botones de Settings, tipo `SessionKind`). GUI es el modo por defecto: sin modo "No rule"; `/hollow-headless headless|gui` (sin argumento alterna); en GUI no se añade nada al prompt ni a la banda; un `off` guardado se lee como GUI.
-- validate OK, tests 23/23, tsc limpio.
+- **0.5.0 — nuevo aspecto** (diseño 002): anchos narrow/normal/wide; colores y glifos fijos; toolbar, barra de confirmación y línea de estado comunes; banda compacta (toggle headless pasado a Settings); tabla de proyectos; acciones solo en la sesión/elemento seleccionado (atajos r/e/d, r/x, y/n); vista dividida en ancho (proyectos | sesiones, docs lista | documento); papelera con grupos plegables y contador en el botón Trash; Settings en filas; Usage alineado. Revisado con un volcado de texto aproximado en 46/70/120 columnas.
+- validate OK, tests 26/26, tsc limpio.
 
 ## In progress
 - Nada.
 
 ## Next
-1. Probar a mano en CLI interactivo y en Desktop: banda, pestaña Projects (incl. Remove project y Trash), Rename de la sesión actual, si `$.command.list()` trae `resume`/`cd` ahí.
-2. Publicar 0.4.0 (versión ya subida, sin commit ni push; 0.3.0 ya está en GitHub): commit, push, y `claude plugin marketplace update hollow` + `claude plugin update hollow-mod@hollow`, luego `/reload-plugins`.
+1. Probar a mano en CLI interactivo y en Desktop el nuevo aspecto (anchos estrecho y ancho, vista dividida, confirmaciones, atajos) y ajustar espaciado con capturas; banda, pestaña Projects (incl. Remove project y Trash), Rename de la sesión actual, si `$.command.list()` trae `resume`/`cd` ahí.
+2. Publicar 0.5.0 (versión ya subida, sin commit ni push): commit, push, y `claude plugin marketplace update hollow` + `claude plugin update hollow-mod@hollow`, luego `/reload-plugins`.
 
 ## Blockers / notes
 - El hook `attribution.text` de hollow-mod no llega a correr: el plugin integrado `cc-plugin-sec-default` responde antes. git-guard sigue limpiando los comandos git/gh en Bash/PowerShell.

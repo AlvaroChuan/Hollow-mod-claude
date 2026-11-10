@@ -105,8 +105,6 @@ function world(on: On, opts: { commands?: string[] } = {}) {
 const start = ($: Engine) => $.session.start({ cwd: CWD, surface: 'terminal', isInteractive: true })
 const cmd = ($: Engine, command: string, args: string) =>
   $.command.run({ command, args, origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 120 } })
-const labels = async (ui: { findAll: (q: { type: string }) => Promise<{ props: Record<string, unknown> }[]> }, re: RegExp) =>
-  (await ui.findAll({ type: 'Button' })).map(b => String(b.props.label ?? '')).filter(l => re.test(l))
 
 describe('projects tab', () => {
   test('lists projects newest first, hides scratch and empty folders, on both surfaces', async ($, on) => {
@@ -121,13 +119,16 @@ describe('projects tab', () => {
     expect(scans[0]!.argv[0]).toBe('powershell.exe')
     for (const surface of SURFACES) {
       const ui = await $.ui.mount({ ...PANE, surface })
-      const rows = await labels(ui, / · \d+ · /)
-      expect([surface, rows.length]).toEqual([surface, 2])
-      expect(rows[0]!.startsWith('● app · C:\\work\\app')).toBe(true)
-      expect(rows[1]!.includes('other · D:\\other')).toBe(true)
+      const texts = (await ui.findAll({ type: 'Text' })).map(t => t.text)
+      const iApp = texts.indexOf('● app')
+      const iOther = texts.indexOf('  other')
+      expect([surface, iApp >= 0, iOther > iApp]).toEqual([surface, true, true])
+      expect([surface, texts.includes('C:\\work\\app'), texts.includes('D:\\other'), texts.includes('2 sessions')]).toEqual([surface, true, true, true])
+      const scratchKey = 'proj-C--Users-u-AppData-Local-Claude-Data-x-scratch-workspaces-1-scratch-2026'
+      expect((await ui.find({ key: scratchKey })) === undefined).toBe(true)
       expect((await ui.find({ text: /\(\+1 scratch hidden\)/ })) !== undefined).toBe(true)
       await ui.press({ key: 'proj-scratch' })
-      expect((await labels(ui, / · \d+ · /)).length).toBe(3)
+      expect((await ui.find({ key: scratchKey })) !== undefined).toBe(true)
       await ui.press({ key: 'proj-scratch' })
       await ui.unmount()
     }
@@ -148,12 +149,18 @@ describe('projects tab', () => {
       expect(ran.at(-1)!.stdin[0]).toBe('titles')
       const texts = (await ui.findAll({ type: 'Text' })).map(t => t.text)
       const iCur = texts.findIndex(t => t.includes('build the "projects" tab please'))
-      const iOld = texts.findIndex(t => t === 'Old work')
+      const iOld = texts.findIndex(t => t.endsWith('Old work'))
       expect([surface, iCur >= 0, iOld > iCur]).toEqual([surface, true, true])
       expect(texts[iCur]!.startsWith('● ')).toBe(true)
+      // actions show only for the selected session
+      expect((await ui.find({ key: 'del-old-2222' })) === undefined).toBe(true)
+      await ui.press({ key: `sel-${CURRENT}` })
+      expect((await ui.find({ key: `rename-${CURRENT}` })) !== undefined).toBe(true)
       expect((await ui.find({ key: `del-${CURRENT}` })) === undefined).toBe(true)
       expect((await ui.find({ key: `resume-${CURRENT}` })) === undefined).toBe(true)
+      await ui.press({ key: 'sel-old-2222' })
       expect((await ui.find({ key: 'del-old-2222' })) !== undefined).toBe(true)
+      expect((await ui.find({ key: `rename-${CURRENT}` })) === undefined).toBe(true)
       expect((await ui.find({ text: /3\.0 MB/ })) !== undefined).toBe(true)
       expect((await ui.find({ key: 'proj-new' })) === undefined).toBe(true)
       await ui.press({ key: 'proj-back' })
@@ -168,6 +175,7 @@ describe('projects tab', () => {
     await cmd($, 'hollow-projects', '')
     const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
     await ui.press({ key: 'proj-C--work-app' })
+    await ui.press({ key: 'sel-old-2222' })
     await ui.press({ key: 'del-old-2222' })
     expect(ran.some(x => x.kind === 'move')).toBe(false)
     await ui.press({ key: 'del-yes' })
@@ -189,10 +197,12 @@ describe('projects tab', () => {
     await cmd($, 'hollow-projects', '')
     const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
     await ui.press({ key: 'proj-C--work-app' })
+    await ui.press({ key: 'sel-old-2222' })
     await ui.press({ key: 'del-old-2222' })
     await ui.press({ key: 'del-no' })
     expect((await ui.find({ key: 'del-yes' })) === undefined).toBe(true)
     await ui.press({ key: 'proj-back' })
+    await ui.press({ key: 'trash-open' })
     await ui.press({ key: 'trash-empty' })
     expect(ran.some(x => x.kind === 'empty')).toBe(false)
     await ui.press({ key: 'trash-no' })
@@ -212,12 +222,13 @@ describe('projects tab', () => {
     for (const surface of SURFACES) {
       const ui = await $.ui.mount({ ...PANE, surface })
       await ui.press({ key: 'proj-C--work-app' })
+      await ui.press({ key: 'sel-old-2222' })
       await ui.press({ key: 'rename-old-2222' })
       await ui.input({ key: 'rename-input', text: 'Brand new' })
       const app = ran.filter(x => x.kind === 'append').at(-1)!
       expect(app.stdin[0]).toBe(`${ROOT}\\C--work-app\\old-2222.jsonl`)
       expect(JSON.parse(app.stdin[1]!)).toEqual({ type: 'custom-title', customTitle: 'Brand new', sessionId: 'old-2222' })
-      expect([surface, 'retitled', (await ui.find({ type: 'Text', text: 'Brand new' })) !== undefined]).toEqual([surface, 'retitled', true])
+      expect([surface, 'retitled', (await ui.find({ type: 'Text', text: /Brand new$/ })) !== undefined]).toEqual([surface, 'retitled', true])
       await ui.press({ key: 'proj-back' })
       await ui.unmount()
     }
@@ -239,6 +250,7 @@ describe('projects tab', () => {
     await cmd($, 'hollow-projects', '')
     const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
     await ui.press({ key: 'proj-D--other' })
+    await ui.press({ key: 'sel-oth-3333' })
     await ui.press({ key: 'resume-oth-3333' })
     expect(copied.at(-1)).toBe('cd "D:\\other"; claude --resume oth-3333')
     await ui.press({ key: 'proj-new' })
@@ -263,6 +275,7 @@ describe('projects tab', () => {
     ])
     await ui.press({ key: 'proj-back' })
     await ui.press({ key: 'proj-C--work-app' })
+    await ui.press({ key: 'sel-old-2222' })
     await ui.press({ key: 'resume-old-2222' })
     expect(runs.some(x => x.command === 'resume' && x.args === 'old-2222')).toBe(true)
     expect(copied).toEqual([])
@@ -309,16 +322,20 @@ describe('projects tab', () => {
     }
     const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
     // a newer copy already exists in the project: refused, nothing moved
+    expect((await ui.find({ key: 'trestore-C--work-app/del-5555' })) === undefined).toBe(true)
+    await ui.press({ key: 'tsel-C--work-app/old-2222.20261110120000' })
     await ui.press({ key: 'trestore-C--work-app/old-2222.20261110120000' })
     expect(ran.some(x => x.kind === 'restore')).toBe(false)
     expect((await ui.find({ text: /old-2222\.jsonl already exists/ })) !== undefined).toBe(true)
     // a session and its folder go back, collision suffix stripped
+    await ui.press({ key: 'tsel-C--work-app/del-5555' })
     await ui.press({ key: 'trestore-C--work-app/del-5555' })
     expect(ran.filter(x => x.kind === 'restore').map(x => x.stdin)).toEqual([
       [`${TRASH}\\C--work-app\\del-5555.jsonl`, `${ROOT}\\C--work-app\\del-5555.jsonl`, `${TRASH}\\C--work-app\\del-5555`, `${ROOT}\\C--work-app\\del-5555`],
     ])
     expect((await ui.find({ text: /Restored 1 session to C:\\work\\app/ })) !== undefined).toBe(true)
     // delete forever: confirm first, cancel works
+    await ui.press({ key: 'tsel-D--gone/g-6666' })
     await ui.press({ key: 'tpurge-D--gone/g-6666' })
     expect(ran.some(x => x.kind === 'purge')).toBe(false)
     expect((await ui.find({ text: /cannot be undone/ })) !== undefined).toBe(true)
@@ -339,6 +356,31 @@ describe('projects tab', () => {
     expect((await ui.find({ key: 'proj-C--work-app' })) !== undefined).toBe(true)
     await ui.press({ key: 'trash-open' })
     expect((await ui.find({ key: 'trash-back' })) !== undefined).toBe(true)
+    await ui.unmount()
+  })
+
+  test('wide pane: projects on the left and sessions on the right; trash groups fold', async ($, on) => {
+    world(on)
+    await start($)
+    await cmd($, 'hollow-projects', '')
+    for (const surface of SURFACES) {
+      const ui = await $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns: 150 }, surface })
+      await ui.press({ key: 'proj-C--work-app' })
+      expect([surface, (await ui.find({ key: 'proj-D--other' })) !== undefined, (await ui.find({ key: 'sel-old-2222' })) !== undefined]).toEqual([surface, true, true])
+      // pressing another project in the left column switches the right side
+      await ui.press({ key: 'proj-D--other' })
+      expect((await ui.find({ key: 'sel-oth-3333' })) !== undefined).toBe(true)
+      await ui.press({ key: 'proj-back' })
+      await ui.unmount()
+    }
+    const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+    expect((await ui.find({ key: 'trash-open' }))?.props.label).toBe('Trash (3)')
+    await ui.press({ key: 'trash-open' })
+    expect((await ui.find({ key: 'tsel-D--gone/g-6666' })) !== undefined).toBe(true)
+    await ui.press({ key: 'tfold-D--gone' })
+    expect((await ui.find({ key: 'tsel-D--gone/g-6666' })) === undefined).toBe(true)
+    await ui.press({ key: 'tfold-D--gone' })
+    expect((await ui.find({ key: 'tsel-D--gone/g-6666' })) !== undefined).toBe(true)
     await ui.unmount()
   })
 })

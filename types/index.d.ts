@@ -93,6 +93,14 @@ declare module 'claude-code' {
       isTrashOpen: boolean
       /** Pending "delete forever": `<folder>` or `<folder>/<key>`. */
       confirmPurge: string | null
+      /** Session whose actions are shown in the Projects tab. */
+      sessionSel: string | null
+      /** Trash item whose actions are shown: `<folder>/<key>`. */
+      trashSel: string | null
+      /** Trash folders drawn collapsed. */
+      trashFolded: string[]
+      /** Items in the trash, for the Trash button's count. */
+      trashCount: number
     }
   }
 }

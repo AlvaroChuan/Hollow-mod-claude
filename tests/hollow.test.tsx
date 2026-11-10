@@ -155,19 +155,19 @@ describe('band and panel', () => {
     const total = async () => {
       const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
       await ui.press({ key: 'tab-usage' })
-      const el = await ui.find({ text: /^Total \d+ tokens$/ })
+      const el = await ui.find({ text: /^\S+ tokens · \d+ turns?$/ })
       await ui.unmount()
       return String((el as { text?: unknown } | undefined)?.text ?? '')
     }
     await turn('a1')
     await turn('a2')
-    expect(['a', await total()]).toEqual(['a', 'Total 200 tokens'])
+    expect(['a', await total()]).toEqual(['a', '200 tokens · 2 turns'])
     id = 'session-b'
     await turn('b1')
-    expect(['b', await total()]).toEqual(['b', 'Total 100 tokens'])
+    expect(['b', await total()]).toEqual(['b', '100 tokens · 1 turn'])
     id = 'session-a'
     await turn('a3')
-    expect(['a again', await total()]).toEqual(['a again', 'Total 300 tokens'])
+    expect(['a again', await total()]).toEqual(['a again', '300 tokens · 3 turns'])
   })
 
   test('no cost log file is written on turn completion', async ($, on) => {
@@ -184,7 +184,7 @@ describe('band and panel', () => {
     expect(writes).toEqual([])
     const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
     await ui.press({ key: 'tab-usage' })
-    expect((await ui.find({ text: /Total 100 tokens/ })) !== undefined).toBe(true)
+    expect((await ui.find({ text: /^100 tokens/ })) !== undefined).toBe(true)
     await ui.unmount()
   })
 
@@ -257,6 +257,50 @@ describe('band and panel', () => {
       await ui.press({ key: 'tab-docs' })
       expect(['docs', (await ui.find({ text: /\.md documents/ })) !== undefined]).toEqual(['docs', true])
       await ui.unmount()
+    }
+  })
+
+  test('band adapts to its width: labels and bars when wide, bare numbers when narrow, never a mode button', async ($, on) => {
+    setup(on)
+    on('session.measure', () => ({ changed: [] }))
+    await $.session.measure({
+      context: { percent: 42, tokens: 84_000, window: 200_000 },
+      rateLimits: [{ kind: 'five_hour', percentUsed: 30, resetsAt: null }],
+      cost: { usd: 1.23 },
+    } as never)
+    for (const surface of SURFACES) {
+      const at = async (bodyColumns: number) => $.ui.mount({ ...BAND, props: { ...BAND.props, bodyColumns }, surface })
+      const wide = await at(140)
+      expect([surface, (await wide.find({ text: /█/ })) !== undefined, (await wide.find({ key: 'hide' })) !== undefined]).toEqual([surface, true, true])
+      expect((await wide.find({ key: 'mode' })) === undefined).toBe(true)
+      await wide.unmount()
+      const normal = await at(80)
+      expect([surface, (await normal.find({ text: /ctx 42%/ })) !== undefined, (await normal.find({ text: /█/ })) === undefined]).toEqual([surface, true, true])
+      expect((await normal.find({ key: 'hide' })) === undefined).toBe(true)
+      await normal.unmount()
+      const narrow = await at(50)
+      expect([surface, (await narrow.find({ text: /ctx/ })) === undefined, (await narrow.find({ text: /42%/ })) !== undefined]).toEqual([surface, true, true])
+      expect((await narrow.find({ key: 'panel' })) !== undefined).toBe(true)
+      await narrow.unmount()
+    }
+  })
+
+  test('panel draws every tab at narrow and wide widths; settings are one row each', async ($, on) => {
+    setup(on)
+    on('fs.read', () => ({ value: '# Hello' }))
+    for (const surface of SURFACES) {
+      for (const bodyColumns of [44, 140]) {
+        const ui = await $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns }, surface })
+        for (const tab of ['docs', 'usage', 'projects', 'settings']) await ui.press({ key: `tab-${tab}` })
+        for (const key of ['mode-gui', 'mode-headless', 'guard-on', 'guard-off', 'band-show', 'band-hide']) {
+          expect([surface, bodyColumns, key, (await ui.find({ key })) !== undefined]).toEqual([surface, bodyColumns, key, true])
+        }
+        await ui.press({ key: 'band-hide' })
+        await ui.press({ key: 'band-show' })
+        await ui.press({ key: 'tab-usage' })
+        expect((await ui.find({ text: /^0 tokens · 0 turns$/ })) !== undefined).toBe(true)
+        await ui.unmount()
+      }
     }
   })
 })
