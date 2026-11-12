@@ -6,7 +6,7 @@
 - .gitignore — ignores generated types (.claude-plugin/types/), local Claude Code settings, Node tooling, logs, .env, OS and editor files
 
 ## .claude-plugin/
-- plugin.json — plugin manifest (hollow-mod 0.5.0, author, types)
+- plugin.json — plugin manifest (hollow-mod 0.5.1, author, types)
 - marketplace.json — marketplace `hollow` with one entry (hollow-mod, source ./): install from the folder or the GitHub repo
 
 ## hooks/
@@ -18,4 +18,4 @@
 
 ## tests/
 - hollow.test.tsx — tests (`claude plugin test .`): git-guard + toggle, headless, band at each width, tokens per session, no cost log, GUI by default and no session kind, docs scan, every tab at narrow and wide widths
-- projects.test.tsx — Projects tab tests with a mocked ~/.claude/projects and system commands (list, sessions, single-confirm delete, remove project, trash: view/restore/delete forever/fold, rename, resume/new session, wide split view)
+- projects.test.tsx — Projects tab tests with a mocked ~/.claude/projects and system commands (list, sessions, single-confirm delete, remove project, trash: view/restore/delete forever/fold, rename, resume runs directly with copy fallback, new session, wide split view)

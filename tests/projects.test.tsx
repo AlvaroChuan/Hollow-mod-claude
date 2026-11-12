@@ -48,7 +48,7 @@ type Ran = { kind: 'scan' | 'move' | 'restore' | 'purge' | 'append' | 'empty' | 
 const frag = (k: string, v: string) => `${JSON.stringify(k)}:${JSON.stringify(v)}`
 
 /** Mocks the world beneath the plugin and returns the system commands it ran. */
-function world(on: On, opts: { commands?: string[] } = {}) {
+function world(on: On, opts: { commands?: string[]; refuses?: string[] } = {}) {
   const clock = mock.clock(on, { now: 1000 })
   mock.store(on)
   mock.env(on, { USERPROFILE: HOME, HOME: '/unused' })
@@ -60,6 +60,7 @@ function world(on: On, opts: { commands?: string[] } = {}) {
   on('tool.register', (_, e) => ({ value: { tool: e.name } }))
   on('session.id', () => ({ value: CURRENT }))
   on('ui.open', () => ({ value: { isPlaced: true as const } }))
+  on('ui.log', () => ({ value: undefined }))
   on('ui.copy', (_, e) => {
     copied.push(e.text)
     return { value: { isCopied: true as const } }
@@ -76,6 +77,7 @@ function world(on: On, opts: { commands?: string[] } = {}) {
     value: (opts.commands ?? ['clear', 'rename']).map(name => ({ name, description: name, source: 'builtin' as const })),
   }))
   on('command.run', (_, e) => {
+    if (opts.refuses?.includes(e.command)) throw new Error(`Unknown command: /${e.command}`)
     runs.push({ command: e.command, args: e.args ?? '' })
     return { text: 'ok' }
   })
@@ -243,7 +245,7 @@ describe('projects tab', () => {
     expect(String((usage as { text?: unknown }).text).startsWith('Usage')).toBe(true)
   })
 
-  test('resume and new session: built-in commands when present, otherwise the command is copied', async ($, on) => {
+  test('resume runs /resume straight away even when it is not listed; new session copies without /cd', async ($, on) => {
     const { copied, runs } = world(on, { commands: ['clear', 'rename'] })
     await start($)
     await cmd($, 'hollow-projects', '')
@@ -251,11 +253,13 @@ describe('projects tab', () => {
     await ui.press({ key: 'proj-D--other' })
     await ui.press({ key: 'sel-oth-3333' })
     await ui.press({ key: 'resume-oth-3333' })
-    expect(copied.at(-1)).toBe('cd "D:\\other"; claude --resume oth-3333')
+    expect(runs.filter(x => x.command === 'resume')).toEqual([{ command: 'resume', args: 'oth-3333' }])
+    expect(copied).toEqual([])
+    expect((await ui.find({ text: /Resuming «other prompt»…/ })) !== undefined).toBe(true)
     await ui.press({ key: 'proj-new' })
     expect(copied.at(-1)).toBe('cd "D:\\other"; claude')
     expect((await ui.find({ text: /Copied to the clipboard/ })) !== undefined).toBe(true)
-    expect(runs.some(x => x.command === 'cd' || x.command === 'resume')).toBe(false)
+    expect(runs.some(x => x.command === 'cd')).toBe(false)
     await ui.unmount()
   })
 
@@ -380,6 +384,37 @@ describe('projects tab', () => {
     expect((await ui.find({ key: 'tsel-D--gone/g-6666' })) === undefined).toBe(true)
     await ui.press({ key: 'tfold-D--gone' })
     expect((await ui.find({ key: 'tsel-D--gone/g-6666' })) !== undefined).toBe(true)
+    await ui.unmount()
+  })
+
+  test('resume: /cd first for another project when /cd exists; copies the command only when the host refuses', async ($, on) => {
+    const a = world(on, { commands: ['cd', 'clear'], refuses: [] })
+    await start($)
+    await cmd($, 'hollow-projects', '')
+    let ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+    await ui.press({ key: 'proj-D--other' })
+    await ui.press({ key: 'sel-oth-3333' })
+    await ui.press({ key: 'resume-oth-3333' })
+    expect(a.runs.filter(x => x.command === 'cd' || x.command === 'resume')).toEqual([
+      { command: 'cd', args: 'D:\\other' },
+      { command: 'resume', args: 'oth-3333' },
+    ])
+    expect(a.copied).toEqual([])
+    await ui.unmount()
+  })
+
+  test('resume falls back to copying the terminal command when the host has no /resume', async ($, on) => {
+    const { copied, runs } = world(on, { commands: ['clear'], refuses: ['resume'] })
+    await start($)
+    await cmd($, 'hollow-projects', '')
+    const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+    await ui.press({ key: 'proj-C--work-app' })
+    await ui.press({ key: 'sel-old-2222' })
+    await ui.press({ key: 'resume-old-2222' })
+    expect(runs.some(x => x.command === 'resume')).toBe(false)
+    expect(copied).toEqual(['claude --resume old-2222'])
+    const shown = (await ui.findAll({ type: 'Text' })).map(t => t.text).find(t => t.startsWith('Could not resume here'))
+    expect(shown?.endsWith('Copied to the clipboard: claude --resume old-2222')).toBe(true)
     await ui.unmount()
   })
 })

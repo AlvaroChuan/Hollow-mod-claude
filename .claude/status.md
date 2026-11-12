@@ -17,15 +17,16 @@ interactive CLI and the Desktop app.
 - One confirmation for deleting a session or removing a project (ADR-005).
 - New look (design 002, 0.5.0): narrow/normal/wide widths, shared toolbar / confirm bar / status line, project table,
   actions on the selected row (hotkeys), wide split views, foldable trash groups.
-- System scripts (PowerShell and `sh`) checked by hand on real files. validate OK, tests 26/26, tsc clean.
+- Resume runs straight away (0.5.1): `/cd` into another project when the host has it, then `/resume <id>`; the terminal command is copied only if the host refuses, with the reason shown. A debug-log line records which commands the host offers.
+- System scripts (PowerShell and `sh`) checked by hand on real files. validate OK, tests 28/28, tsc clean.
 
 ## In progress
 - Nothing.
 
 ## Next
 1. Hand test in the CLI and the Desktop app: band, panel at narrow and wide widths, split views, confirm bar, hotkeys,
-   Remove project and Trash; whether `$.command.list()` lists `resume` / `cd` there. Tune spacing from screenshots.
-2. Publish 0.5.0 (version already bumped; not committed): commit, push, `claude plugin marketplace update hollow`,
+   Remove project and Trash; whether `/resume <id>` runs there (Desktop and CLI) and resumes sessions of other projects; the debug log shows which commands the host lists. Tune spacing from screenshots.
+2. Publish 0.5.1 (version already bumped; not committed): commit, push, `claude plugin marketplace update hollow`,
    `claude plugin update hollow-mod@hollow`, then `/reload-plugins`.
 
 ## Blockers / notes

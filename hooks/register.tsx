@@ -638,17 +638,24 @@ export async function purgeFromTrash($: $T, folder: string, key: string | null):
   return key === null ? `Deleted ${f.path ?? folder} from the trash for good.` : 'Deleted for good.'
 }
 
-/** Resume: built-in /resume when this build has it and the session is in this project; otherwise the command to run. */
+/**
+ * Resume runs straight away: `/cd` into the project first when it is another one and this build has `/cd`, then
+ * `/resume <id>`. Only when the host refuses (no such command here) is the command copied for a terminal.
+ */
 async function resumeSession($: $T, p: HollowProject, id: string, surface?: RenderSurface) {
   if (id === (await $.session.id())) return note($, 'That is the current session.')
-  if (isCurrentProject(p) && (await hasCommand($, 'resume'))) {
-    void $.command.run({ command: 'resume', args: id }).catch(() =>
-      offerCommand($, `claude --resume ${id}`, '/resume did not run.', surface),
-    )
-    return note($, `Resuming ${id}…`)
-  }
-  const cmd = p.path ? `cd ${quote(p.path)}; claude --resume ${id}` : `claude --resume ${id}`
-  return offerCommand($, cmd, 'Resume from a terminal.', surface)
+  const here = isCurrentProject(p)
+  const hasCd = !here && !!p.path && (await hasCommand($, 'cd'))
+  const fallback = p.path && !here ? `cd ${quote(p.path)}; claude --resume ${id}` : `claude --resume ${id}`
+  $.ui.log(`hollow-mod: resume ${id} (same project: ${here}, /cd: ${hasCd}, /resume listed: ${await hasCommand($, 'resume')})`, { to: 'debug' })
+  void (async () => {
+    if (hasCd) await $.command.run({ command: 'cd', args: p.path! })
+    await $.command.run({ command: 'resume', args: id })
+  })().catch(err =>
+    offerCommand($, fallback, `Could not resume here (${oneLine((err as Error)?.message ?? String(err), 80)}).`, surface),
+  )
+  const title = (await read($, sessionsA)).find(x => x.id === id)?.title
+  return note($, `Resuming ${title ? `«${oneLine(title, 50)}»` : id}…`)
 }
 
 /** New session in a project: /cd + /clear when this build has /cd; otherwise the command to run (spike, design 001). */
