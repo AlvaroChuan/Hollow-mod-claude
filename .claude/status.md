@@ -1,6 +1,6 @@
 # Status
 
-_Last updated: 2026-11-10_
+_Last updated: 2026-11-20_
 
 ## Current goal
 hollow-mod (formerly steel-mod) adapted to my own needs. Version 0.5.0 is ready locally; next is a hand test in the
@@ -18,6 +18,8 @@ interactive CLI and the Desktop app.
 - New look (design 002, 0.5.0): narrow/normal/wide widths, shared toolbar / confirm bar / status line, project table,
   actions on the selected row (hotkeys), wide split views, foldable trash groups.
 - Resume runs straight away (0.5.1): `/cd` into another project when the host has it, then `/resume <id>`; the terminal command is copied only if the host refuses, with the reason shown. A debug-log line records which commands the host offers.
+- 0.5.1 published and installed (2026-11-20). Stale-dashboard-on-startup fixed: `installed_plugins.json` was pinned
+  to the 0.3.0 cache (startup loads that path; `/reload-plugins` picked the newest cache dir instead).
 - System scripts (PowerShell and `sh`) checked by hand on real files. validate OK, tests 28/28, tsc clean.
 
 ## In progress
@@ -26,10 +28,11 @@ interactive CLI and the Desktop app.
 ## Next
 1. Hand test in the CLI and the Desktop app: band, panel at narrow and wide widths, split views, confirm bar, hotkeys,
    Remove project and Trash; whether `/resume <id>` runs there (Desktop and CLI) and resumes sessions of other projects; the debug log shows which commands the host lists. Tune spacing from screenshots.
-2. Publish 0.5.1 (version already bumped; not committed): commit, push, `claude plugin marketplace update hollow`,
-   `claude plugin update hollow-mod@hollow`, then `/reload-plugins`.
 
 ## Blockers / notes
+- Publishing a new version: bump version, commit, push, then ALWAYS `claude plugin marketplace update hollow` +
+  `claude plugin update hollow-mod@hollow` and restart. `/reload-plugins` alone does not update the registry, so the
+  next startup loads the old version.
 - hollow-mod's `attribution.text` hook never runs: the built-in `cc-plugin-sec-default` answers first. git-guard still
   cleans git/gh commands in Bash/PowerShell.
 - The band ignores `isCollapsed` (new engine prop); check whether it matters.
